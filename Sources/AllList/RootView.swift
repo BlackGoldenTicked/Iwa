@@ -5,7 +5,7 @@ struct RootView: View {
     @Environment(\.floatingPanel) private var panel
 
     private let bubbleSize: CGFloat = 28
-    private let expandedSize = CGSize(width: 940, height: 520)
+    private let expandedSize = CGSize(width: 1120, height: 700)
 
     var body: some View {
         ZStack(alignment: .leading) {

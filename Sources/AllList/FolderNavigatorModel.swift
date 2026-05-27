@@ -34,22 +34,58 @@ struct FolderTreeItem: Identifiable, Hashable {
     let path: String
 }
 
+struct FolderUsage: Codable, Hashable {
+    var openCount: Int
+    var lastOpened: Date?
+    var isPinned: Bool
+
+    static let empty = FolderUsage(openCount: 0, lastOpened: nil, isPinned: false)
+}
+
+enum FolderSortMode: String, CaseIterable, Identifiable {
+    case smart
+    case recent
+    case name
+    case depth
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .smart: "常用"
+        case .recent: "最近"
+        case .name: "名称"
+        case .depth: "层级"
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class FolderNavigatorModel {
     var roots: [FolderRoot] = []
     var rootNodes: [FolderNode] = []
     var visibleItems: [FolderTreeItem] = []
+    var usageByPath: [String: FolderUsage] = [:]
     var selectedURL: URL?
+    var hoveredURL: URL?
+    var selectedRootID: UUID?
     var searchText = ""
+    var sortMode: FolderSortMode = .smart {
+        didSet { saveSortMode() }
+    }
     var isExpanded = false
     var showingSettings = false
 
     private let defaultsKey = "folder-roots-v1"
+    private let usageDefaultsKey = "folder-usage-v1"
+    private let sortModeDefaultsKey = "folder-sort-mode-v1"
     private let fileManager = FileManager.default
 
     init() {
         loadConfiguration()
+        loadUsage()
+        loadSortMode()
         reload()
     }
 
@@ -65,12 +101,20 @@ final class FolderNavigatorModel {
             makeNode(url: root.url, depth: 0, maxDepth: root.maxDepth)
         }
         visibleItems = flatten(rootNodes)
+        if let selectedRootID, !roots.contains(where: { $0.id == selectedRootID }) {
+            self.selectedRootID = nil
+        }
         selectedURL = nil
     }
 
     func select(_ node: FolderNode) {
+        recordOpen(node.url)
         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: node.url.path)
         selectedURL = node.url
+    }
+
+    func setHovered(_ item: FolderTreeItem?) {
+        hoveredURL = item?.node.url
     }
 
     func addRoot(_ url: URL, maxDepth: Int) {
@@ -95,6 +139,14 @@ final class FolderNavigatorModel {
         reload()
     }
 
+    func togglePinned(_ item: FolderTreeItem) {
+        let path = item.node.url.path
+        var usage = usageByPath[path, default: .empty]
+        usage.isPinned.toggle()
+        usageByPath[path] = usage
+        saveUsage()
+    }
+
     func chooseRoot() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -108,15 +160,26 @@ final class FolderNavigatorModel {
 
     var displayedItems: [FolderTreeItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return visibleItems }
+        let items = scopedItems
+        guard !query.isEmpty else { return sorted(items) }
 
-        return visibleItems.filter {
+        let matches = items.filter {
             $0.node.name.localizedStandardContains(query)
                 || $0.path.localizedStandardContains(query)
         }
         .map {
             FolderTreeItem(id: $0.id, node: $0.node, displayDepth: 0, path: $0.path)
         }
+        return sortedSearchResults(matches, query: query)
+    }
+
+    var quickAccessItems: [FolderTreeItem] {
+        sorted(scopedItems.filter { item in
+            let usage = usage(for: item)
+            return usage.isPinned || usage.openCount > 0
+        })
+        .prefix(12)
+        .map { $0 }
     }
 
     var isSearching: Bool {
@@ -124,11 +187,35 @@ final class FolderNavigatorModel {
     }
 
     var selectedPath: String {
-        selectedURL?.path ?? "已扫描 \(visibleItems.count) 个文件夹"
+        let focused = selectedURL ?? hoveredURL
+        return focused?.path ?? "已扫描 \(scopedItems.count) 个文件夹"
+    }
+
+    var scopeTitle: String {
+        guard let selectedRootID,
+              let root = roots.first(where: { $0.id == selectedRootID })
+        else {
+            return "全部工作空间"
+        }
+        return root.url.lastPathComponent.isEmpty ? root.url.path : root.url.lastPathComponent
     }
 
     func isSelected(_ item: FolderTreeItem) -> Bool {
         selectedURL == item.node.url
+    }
+
+    func usage(for item: FolderTreeItem) -> FolderUsage {
+        usageByPath[item.node.url.path, default: .empty]
+    }
+
+    func relativePath(for item: FolderTreeItem) -> String {
+        let path = item.node.url.path
+        guard let root = roots.first(where: { contains(url: item.node.url, in: $0.url) }) else {
+            return item.path
+        }
+        let rootPath = root.url.path
+        guard path != rootPath else { return root.url.lastPathComponent }
+        return String(path.dropFirst(rootPath.count + 1))
     }
 
     private func loadConfiguration() {
@@ -146,6 +233,115 @@ final class FolderNavigatorModel {
     private func saveConfiguration() {
         guard let data = try? JSONEncoder().encode(roots) else { return }
         UserDefaults.standard.set(data, forKey: defaultsKey)
+    }
+
+    private func loadUsage() {
+        guard let data = UserDefaults.standard.data(forKey: usageDefaultsKey),
+              let saved = try? JSONDecoder().decode([String: FolderUsage].self, from: data)
+        else {
+            usageByPath = [:]
+            return
+        }
+        usageByPath = saved
+    }
+
+    private func saveUsage() {
+        guard let data = try? JSONEncoder().encode(usageByPath) else { return }
+        UserDefaults.standard.set(data, forKey: usageDefaultsKey)
+    }
+
+    private func loadSortMode() {
+        guard let rawValue = UserDefaults.standard.string(forKey: sortModeDefaultsKey),
+              let mode = FolderSortMode(rawValue: rawValue)
+        else {
+            sortMode = .smart
+            return
+        }
+        sortMode = mode
+    }
+
+    private func saveSortMode() {
+        UserDefaults.standard.set(sortMode.rawValue, forKey: sortModeDefaultsKey)
+    }
+
+    private func recordOpen(_ url: URL) {
+        let path = url.path
+        var usage = usageByPath[path, default: .empty]
+        usage.openCount += 1
+        usage.lastOpened = Date()
+        usageByPath[path] = usage
+        saveUsage()
+    }
+
+    private var scopedItems: [FolderTreeItem] {
+        guard let selectedRootID,
+              let root = roots.first(where: { $0.id == selectedRootID })
+        else {
+            return visibleItems
+        }
+        return visibleItems.filter { contains(url: $0.node.url, in: root.url) }
+    }
+
+    private func sorted(_ items: [FolderTreeItem]) -> [FolderTreeItem] {
+        items.sorted { lhs, rhs in
+            let leftUsage = usage(for: lhs)
+            let rightUsage = usage(for: rhs)
+
+            switch sortMode {
+            case .smart:
+                if leftUsage.isPinned != rightUsage.isPinned { return leftUsage.isPinned }
+                if leftUsage.openCount != rightUsage.openCount { return leftUsage.openCount > rightUsage.openCount }
+                if lastOpened(leftUsage) != lastOpened(rightUsage) { return lastOpened(leftUsage) > lastOpened(rightUsage) }
+                return compareByName(lhs, rhs)
+            case .recent:
+                if lastOpened(leftUsage) != lastOpened(rightUsage) { return lastOpened(leftUsage) > lastOpened(rightUsage) }
+                return compareByName(lhs, rhs)
+            case .name:
+                return compareByName(lhs, rhs)
+            case .depth:
+                if lhs.displayDepth != rhs.displayDepth { return lhs.displayDepth < rhs.displayDepth }
+                return compareByName(lhs, rhs)
+            }
+        }
+    }
+
+    private func sortedSearchResults(_ items: [FolderTreeItem], query: String) -> [FolderTreeItem] {
+        items.sorted { lhs, rhs in
+            let leftRank = searchRank(lhs, query: query)
+            let rightRank = searchRank(rhs, query: query)
+            if leftRank != rightRank { return leftRank < rightRank }
+
+            let leftUsage = usage(for: lhs)
+            let rightUsage = usage(for: rhs)
+            if leftUsage.isPinned != rightUsage.isPinned { return leftUsage.isPinned }
+            if leftUsage.openCount != rightUsage.openCount { return leftUsage.openCount > rightUsage.openCount }
+            return compareByName(lhs, rhs)
+        }
+    }
+
+    private func searchRank(_ item: FolderTreeItem, query: String) -> Int {
+        let name = item.node.name.localizedLowercase
+        let path = item.path.localizedLowercase
+        let needle = query.localizedLowercase
+        if name == needle { return 0 }
+        if name.hasPrefix(needle) { return 1 }
+        if name.contains(needle) { return 2 }
+        if path.contains(needle) { return 3 }
+        return 4
+    }
+
+    private func compareByName(_ lhs: FolderTreeItem, _ rhs: FolderTreeItem) -> Bool {
+        lhs.node.name.localizedStandardCompare(rhs.node.name) == .orderedAscending
+    }
+
+    private func lastOpened(_ usage: FolderUsage) -> Date {
+        usage.lastOpened ?? .distantPast
+    }
+
+    private func contains(url: URL, in rootURL: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        let rootPath = rootURL.standardizedFileURL.path
+        return path == rootPath || path.hasPrefix(rootPath + "/")
     }
 
     private func flatten(_ nodes: [FolderNode]) -> [FolderTreeItem] {
