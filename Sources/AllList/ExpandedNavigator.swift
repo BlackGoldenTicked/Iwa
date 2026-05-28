@@ -152,25 +152,7 @@ struct GridSection: View {
                     .font(model.font(2, weight: .bold))
                     .foregroundStyle(.primary.opacity(0.82))
                     .lineLimit(1)
-
-                Text("\(group.items.count) \(model.text(.folders))")
-                    .font(model.font(-2, weight: .semibold))
-                    .foregroundStyle(.secondary)
-
-                Text(group.rootPath)
-                    .font(model.font(-2))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button {
-                    model.openRoot(group)
-                } label: {
-                    Image(systemName: "arrow.up.forward.app")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help(model.text(.openRoot))
+                Spacer()
             }
             .padding(.horizontal, 2)
 
@@ -178,7 +160,6 @@ struct GridSection: View {
                 ForEach(group.items) { item in
                     FolderGridTile(
                         item: item,
-                        parentPath: model.parentRelativePath(for: item),
                         model: model,
                         hoverAction: { hovering in
                             model.setHovered(hovering ? item : nil)
@@ -192,7 +173,6 @@ struct GridSection: View {
 
 struct FolderGridTile: View {
     let item: FolderTreeItem
-    let parentPath: String
     @Bindable var model: FolderNavigatorModel
     let hoverAction: (Bool) -> Void
 
@@ -210,47 +190,20 @@ struct FolderGridTile: View {
                 model.select(item.node)
             }
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: usage.isPinned ? "folder.fill.badge.star" : "folder.fill")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(selected ? Color.blue : Color(red: 0.20, green: 0.46, blue: 0.76))
-
-                    Spacer()
-
-                    if item.node.hasChildren {
-                        CountBadge(value: item.node.children.count, selected: selected)
-                    }
-                }
+            HStack(spacing: 10) {
+                Image(systemName: usage.isPinned ? "folder.fill.badge.star" : "folder.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(selected ? Color.blue : model.folderColor.color)
+                    .frame(width: 28, alignment: .leading)
 
                 Text(item.node.name)
                     .font(model.font(1, weight: .semibold))
                     .foregroundStyle(selected ? Color.blue : Color.primary.opacity(0.86))
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-
-                Text(parentPath)
-                    .font(model.font(-2))
-                    .foregroundStyle(.secondary)
                     .lineLimit(2)
-
-                HStack(spacing: 6) {
-                    if usage.openCount > 0 {
-                        Label("\(usage.openCount)", systemImage: "arrow.up.forward.app")
-                            .labelStyle(.titleAndIcon)
-                    }
-                    if usage.isPinned {
-                        Label(model.text(.pinned), systemImage: "pin.fill")
-                            .labelStyle(.titleAndIcon)
-                    }
-                    Spacer()
-                }
-                .font(model.font(-3, weight: .semibold))
-                .foregroundStyle(selected ? Color.blue : Color.secondary)
-                .frame(height: 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .frame(height: 56)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(tileBackground)
         }
@@ -262,6 +215,9 @@ struct FolderGridTile: View {
             }
             Button(model.text(.openInFinder)) {
                 model.select(item.node)
+            }
+            Button(model.text(.hide)) {
+                model.hide(item)
             }
         }
         .onHover(perform: hoverAction)

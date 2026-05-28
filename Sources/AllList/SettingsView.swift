@@ -42,6 +42,11 @@ struct SettingsView: View {
                 .tabItem {
                     Label(model.text(.folderSettings), systemImage: "folder")
                 }
+
+            hiddenFolderSettings
+                .tabItem {
+                    Label(model.text(.hiddenFolders), systemImage: "eye.slash")
+                }
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)
@@ -63,12 +68,33 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
 
-            Picker(model.text(.font), selection: $model.fontFamily) {
-                ForEach(AppFontFamily.allCases) { family in
-                    Text(family.title(language: model.language)).tag(family)
+            Picker(model.text(.font), selection: $model.fontName) {
+                ForEach(model.availableFontNames, id: \.self) { fontName in
+                    Text(fontName == "System" ? AppFontFamily.system.title(language: model.language) : fontName)
+                        .tag(fontName)
                 }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
+
+            HStack(spacing: 12) {
+                Text(model.text(.folderColor))
+                Spacer()
+                ForEach(FolderColorChoice.allCases) { choice in
+                    Button {
+                        model.folderColor = choice
+                    } label: {
+                        Circle()
+                            .fill(choice.color)
+                            .frame(width: 22, height: 22)
+                            .overlay(
+                                Circle()
+                                    .stroke(model.folderColor == choice ? Color.primary.opacity(0.68) : Color.clear, lineWidth: 2)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help(choice.title(language: model.language))
+                }
+            }
 
             HStack(spacing: 12) {
                 Text(model.text(.fontSize))
@@ -89,6 +115,33 @@ struct SettingsView: View {
         List {
             ForEach(model.roots) { root in
                 RootConfigRow(root: root, model: model)
+            }
+        }
+        .listStyle(.inset)
+    }
+
+    private var hiddenFolderSettings: some View {
+        List {
+            if model.hiddenFolderPaths.isEmpty {
+                Text(model.text(.noHiddenFolders))
+                    .foregroundStyle(.secondary)
+                    .font(model.font())
+            } else {
+                ForEach(model.hiddenFolderPaths, id: \.self) { path in
+                    HStack(spacing: 12) {
+                        Image(systemName: "folder")
+                            .foregroundStyle(model.folderColor.color)
+                        Text(path)
+                            .font(model.font())
+                            .lineLimit(1)
+                        Spacer()
+                        Button(model.text(.restore)) {
+                            model.restoreHiddenPath(path)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(.vertical, 4)
+                }
             }
         }
         .listStyle(.inset)

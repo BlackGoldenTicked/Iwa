@@ -14,7 +14,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let content = RootView(model: model)
-        let panel = FloatingPanel(contentRect: NSRect(x: 120, y: 520, width: 28, height: 28))
+        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let panel = FloatingPanel(
+            contentRect: NSRect(
+                x: screenFrame.minX + 28,
+                y: screenFrame.maxY - 72,
+                width: 28,
+                height: 28
+            )
+        )
         panel.contentView = NSHostingView(rootView: content.environment(\.floatingPanel, panel))
         panel.orderFrontRegardless()
         window = panel

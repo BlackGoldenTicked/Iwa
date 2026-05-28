@@ -55,7 +55,6 @@ enum FolderSortMode: String, CaseIterable, Identifiable {
     case smart
     case recent
     case name
-    case depth
 
     var id: String { rawValue }
 
@@ -64,7 +63,6 @@ enum FolderSortMode: String, CaseIterable, Identifiable {
         case .smart: language == .english ? "Frequent" : "常用"
         case .recent: language == .english ? "Recent" : "最近"
         case .name: language == .english ? "Name" : "名称"
-        case .depth: language == .english ? "Depth" : "层级"
         }
     }
 }
@@ -146,6 +144,39 @@ enum AppFontFamily: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum FolderColorChoice: String, CaseIterable, Identifiable, Codable {
+    case blue
+    case orange
+    case green
+    case purple
+    case pink
+    case gray
+
+    var id: String { rawValue }
+
+    var color: Color {
+        switch self {
+        case .blue: Color(red: 0.20, green: 0.46, blue: 0.76)
+        case .orange: Color(red: 0.86, green: 0.45, blue: 0.18)
+        case .green: Color(red: 0.23, green: 0.56, blue: 0.35)
+        case .purple: Color(red: 0.47, green: 0.35, blue: 0.78)
+        case .pink: Color(red: 0.78, green: 0.32, blue: 0.55)
+        case .gray: Color(red: 0.42, green: 0.46, blue: 0.50)
+        }
+    }
+
+    func title(language: AppLanguage) -> String {
+        switch self {
+        case .blue: language == .english ? "Blue" : "蓝色"
+        case .orange: language == .english ? "Orange" : "橙色"
+        case .green: language == .english ? "Green" : "绿色"
+        case .purple: language == .english ? "Purple" : "紫色"
+        case .pink: language == .english ? "Pink" : "粉色"
+        case .gray: language == .english ? "Gray" : "灰色"
+        }
+    }
+}
+
 enum AppTextKey {
     case allWorkspaces
     case searchPlaceholder
@@ -158,6 +189,8 @@ enum AppTextKey {
     case noMatchingFolders
     case pin
     case unpin
+    case hide
+    case restore
     case openInFinder
     case pinned
     case quit
@@ -171,6 +204,9 @@ enum AppTextKey {
     case appearance
     case font
     case fontSize
+    case folderColor
+    case hiddenFolders
+    case noHiddenFolders
     case addFolder
     case done
     case close
@@ -187,6 +223,7 @@ final class FolderNavigatorModel {
     var rootNodes: [FolderNode] = []
     var visibleItems: [FolderTreeItem] = []
     var usageByPath: [String: FolderUsage] = [:]
+    var hiddenPaths: Set<String> = []
     var selectedURL: URL?
     var hoveredURL: URL?
     var selectedRootID: UUID?
@@ -206,6 +243,12 @@ final class FolderNavigatorModel {
     var fontFamily: AppFontFamily = .system {
         didSet { savePreferences() }
     }
+    var fontName: String = "System" {
+        didSet { savePreferences() }
+    }
+    var folderColor: FolderColorChoice = .blue {
+        didSet { savePreferences() }
+    }
     var fontSize: Double = 13 {
         didSet {
             fontSize = min(max(fontSize, 12), 16)
@@ -217,16 +260,20 @@ final class FolderNavigatorModel {
 
     private let defaultsKey = "folder-roots-v1"
     private let usageDefaultsKey = "folder-usage-v1"
+    private let hiddenPathsDefaultsKey = "hidden-folder-paths-v1"
     private let sortModeDefaultsKey = "folder-sort-mode-v1"
     private let languageDefaultsKey = "app-language-v1"
     private let appearanceDefaultsKey = "app-appearance-v1"
     private let fontFamilyDefaultsKey = "app-font-family-v1"
+    private let fontNameDefaultsKey = "app-font-name-v1"
+    private let folderColorDefaultsKey = "folder-color-v1"
     private let fontSizeDefaultsKey = "app-font-size-v1"
     private let fileManager = FileManager.default
 
     init() {
         loadConfiguration()
         loadUsage()
+        loadHiddenPaths()
         loadSortMode()
         loadPreferences()
         appearance.apply()
@@ -293,6 +340,16 @@ final class FolderNavigatorModel {
         saveUsage()
     }
 
+    func hide(_ item: FolderTreeItem) {
+        hiddenPaths.insert(item.node.url.path)
+        saveHiddenPaths()
+    }
+
+    func restoreHiddenPath(_ path: String) {
+        hiddenPaths.remove(path)
+        saveHiddenPaths()
+    }
+
     func chooseRoot() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -350,7 +407,17 @@ final class FolderNavigatorModel {
     }
 
     func font(_ sizeOffset: CGFloat = 0, weight: Font.Weight = .regular) -> Font {
-        .system(size: baseFontSize + sizeOffset, weight: weight, design: fontFamily.design)
+        let size = baseFontSize + sizeOffset
+        if fontName == "System" {
+            return .system(size: size, weight: weight)
+        }
+        return .custom(fontName, size: size).weight(weight)
+    }
+
+    var availableFontNames: [String] {
+        ["System"] + NSFontManager.shared.availableFontFamilies.sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
     }
 
     func text(_ key: AppTextKey) -> String {
@@ -377,6 +444,10 @@ final class FolderNavigatorModel {
         case (.english, .pin): "Pin"
         case (.chinese, .unpin): "取消置顶"
         case (.english, .unpin): "Unpin"
+        case (.chinese, .hide): "隐藏"
+        case (.english, .hide): "Hide"
+        case (.chinese, .restore): "恢复"
+        case (.english, .restore): "Restore"
         case (.chinese, .openInFinder): "Finder 打开"
         case (.english, .openInFinder): "Open in Finder"
         case (.chinese, .pinned): "置顶"
@@ -403,6 +474,12 @@ final class FolderNavigatorModel {
         case (.english, .font): "Font"
         case (.chinese, .fontSize): "字号"
         case (.english, .fontSize): "Size"
+        case (.chinese, .folderColor): "文件夹颜色"
+        case (.english, .folderColor): "Folder Color"
+        case (.chinese, .hiddenFolders): "隐藏的文件夹"
+        case (.english, .hiddenFolders): "Hidden"
+        case (.chinese, .noHiddenFolders): "没有隐藏的文件夹"
+        case (.english, .noHiddenFolders): "No hidden folders"
         case (.chinese, .addFolder): "添加文件夹"
         case (.english, .addFolder): "Add Folder"
         case (.chinese, .done): "完成"
@@ -426,6 +503,12 @@ final class FolderNavigatorModel {
 
     func usage(for item: FolderTreeItem) -> FolderUsage {
         usageByPath[item.node.url.path, default: .empty]
+    }
+
+    var hiddenFolderPaths: [String] {
+        hiddenPaths.sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
     }
 
     func relativePath(for item: FolderTreeItem) -> String {
@@ -497,6 +580,15 @@ final class FolderNavigatorModel {
         UserDefaults.standard.set(data, forKey: usageDefaultsKey)
     }
 
+    private func loadHiddenPaths() {
+        let saved = UserDefaults.standard.stringArray(forKey: hiddenPathsDefaultsKey) ?? []
+        hiddenPaths = Set(saved)
+    }
+
+    private func saveHiddenPaths() {
+        UserDefaults.standard.set(Array(hiddenPaths).sorted(), forKey: hiddenPathsDefaultsKey)
+    }
+
     private func loadSortMode() {
         guard let rawValue = UserDefaults.standard.string(forKey: sortModeDefaultsKey),
               let mode = FolderSortMode(rawValue: rawValue)
@@ -524,6 +616,14 @@ final class FolderNavigatorModel {
            let savedFontFamily = AppFontFamily(rawValue: rawFontFamily) {
             fontFamily = savedFontFamily
         }
+        if let savedFontName = UserDefaults.standard.string(forKey: fontNameDefaultsKey),
+           availableFontNames.contains(savedFontName) {
+            fontName = savedFontName
+        }
+        if let rawFolderColor = UserDefaults.standard.string(forKey: folderColorDefaultsKey),
+           let savedFolderColor = FolderColorChoice(rawValue: rawFolderColor) {
+            folderColor = savedFolderColor
+        }
 
         let savedFontSize = UserDefaults.standard.double(forKey: fontSizeDefaultsKey)
         if savedFontSize > 0 {
@@ -535,6 +635,8 @@ final class FolderNavigatorModel {
         UserDefaults.standard.set(language.rawValue, forKey: languageDefaultsKey)
         UserDefaults.standard.set(appearance.rawValue, forKey: appearanceDefaultsKey)
         UserDefaults.standard.set(fontFamily.rawValue, forKey: fontFamilyDefaultsKey)
+        UserDefaults.standard.set(fontName, forKey: fontNameDefaultsKey)
+        UserDefaults.standard.set(folderColor.rawValue, forKey: folderColorDefaultsKey)
         UserDefaults.standard.set(fontSize, forKey: fontSizeDefaultsKey)
     }
 
@@ -551,9 +653,9 @@ final class FolderNavigatorModel {
         guard let selectedRootID,
               let root = roots.first(where: { $0.id == selectedRootID })
         else {
-            return visibleItems
+            return visibleItems.filter { !isHidden($0.node.url) }
         }
-        return visibleItems.filter { contains(url: $0.node.url, in: root.url) }
+        return visibleItems.filter { contains(url: $0.node.url, in: root.url) && !isHidden($0.node.url) }
     }
 
     private func groups(for items: [FolderTreeItem]) -> [FolderItemGroup] {
@@ -593,9 +695,6 @@ final class FolderNavigatorModel {
                 if lastOpened(leftUsage) != lastOpened(rightUsage) { return lastOpened(leftUsage) > lastOpened(rightUsage) }
                 return compareByName(lhs, rhs)
             case .name:
-                return compareByName(lhs, rhs)
-            case .depth:
-                if lhs.displayDepth != rhs.displayDepth { return lhs.displayDepth < rhs.displayDepth }
                 return compareByName(lhs, rhs)
             }
         }
@@ -638,6 +737,13 @@ final class FolderNavigatorModel {
         let path = url.standardizedFileURL.path
         let rootPath = rootURL.standardizedFileURL.path
         return path == rootPath || path.hasPrefix(rootPath + "/")
+    }
+
+    private func isHidden(_ url: URL) -> Bool {
+        hiddenPaths.contains { hiddenPath in
+            let path = url.standardizedFileURL.path
+            return path == hiddenPath || path.hasPrefix(hiddenPath + "/")
+        }
     }
 
     private func flatten(_ nodes: [FolderNode]) -> [FolderTreeItem] {
