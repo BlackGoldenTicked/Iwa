@@ -251,7 +251,6 @@ final class FolderNavigatorModel {
     }
     var fontSize: Double = 13 {
         didSet {
-            fontSize = min(max(fontSize, 12), 16)
             savePreferences()
         }
     }
