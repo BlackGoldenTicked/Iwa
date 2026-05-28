@@ -22,13 +22,19 @@ struct RootView: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
 
-            BubbleButton(isExpanded: model.isExpanded) {
+            BubbleButton(
+                isExpanded: model.isExpanded,
+                expandTitle: model.text(.expand),
+                collapseTitle: model.text(.collapse),
+                quitTitle: model.text(.quit)
+            ) {
                 withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                     model.toggleExpanded()
                 }
             }
             .frame(width: bubbleSize, height: bubbleSize)
         }
+        .preferredColorScheme(model.appearance.colorScheme)
         .frame(
             width: model.isExpanded ? expandedSize.width + 34 : bubbleSize,
             height: model.isExpanded ? expandedSize.height : bubbleSize,
@@ -37,7 +43,8 @@ struct RootView: View {
         .background(WindowDragArea())
         .sheet(isPresented: $model.showingSettings) {
             SettingsView(model: model)
-                .frame(width: 520, height: 360)
+                .frame(width: 620, height: 480)
+                .preferredColorScheme(model.appearance.colorScheme)
         }
         .onAppear {
             resizeWindow(animated: false)
@@ -67,6 +74,9 @@ struct RootView: View {
 
 struct BubbleButton: View {
     let isExpanded: Bool
+    let expandTitle: String
+    let collapseTitle: String
+    let quitTitle: String
     let action: () -> Void
 
     var body: some View {
@@ -99,9 +109,9 @@ struct BubbleButton: View {
             }
         }
         .buttonStyle(.plain)
-        .help(isExpanded ? "收起" : "展开文件夹")
+        .help(isExpanded ? collapseTitle : expandTitle)
         .contextMenu {
-            Button("退出") {
+            Button(quitTitle) {
                 NSApp.terminate(nil)
             }
         }

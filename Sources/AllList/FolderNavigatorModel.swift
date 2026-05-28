@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import SwiftUI
 
 struct FolderRoot: Identifiable, Codable, Hashable {
     var id: UUID
@@ -58,14 +59,125 @@ enum FolderSortMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    func title(language: AppLanguage) -> String {
         switch self {
-        case .smart: "常用"
-        case .recent: "最近"
-        case .name: "名称"
-        case .depth: "层级"
+        case .smart: language == .english ? "Frequent" : "常用"
+        case .recent: language == .english ? "Recent" : "最近"
+        case .name: language == .english ? "Name" : "名称"
+        case .depth: language == .english ? "Depth" : "层级"
         }
     }
+}
+
+enum AppLanguage: String, CaseIterable, Identifiable, Codable {
+    case chinese
+    case english
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .chinese: "中文"
+        case .english: "English"
+        }
+    }
+}
+
+enum AppAppearance: String, CaseIterable, Identifiable, Codable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    func title(language: AppLanguage) -> String {
+        switch self {
+        case .system: language == .english ? "System" : "跟随系统"
+        case .light: language == .english ? "Light" : "亮色"
+        case .dark: language == .english ? "Dark" : "暗色"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+
+    @MainActor
+    func apply() {
+        switch self {
+        case .system:
+            NSApp.appearance = nil
+        case .light:
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+enum AppFontFamily: String, CaseIterable, Identifiable, Codable {
+    case system
+    case rounded
+    case serif
+    case monospaced
+
+    var id: String { rawValue }
+
+    func title(language: AppLanguage) -> String {
+        switch self {
+        case .system: language == .english ? "System" : "系统"
+        case .rounded: language == .english ? "Rounded" : "圆体"
+        case .serif: language == .english ? "Serif" : "衬线"
+        case .monospaced: language == .english ? "Mono" : "等宽"
+        }
+    }
+
+    var design: Font.Design {
+        switch self {
+        case .system: .default
+        case .rounded: .rounded
+        case .serif: .serif
+        case .monospaced: .monospaced
+        }
+    }
+}
+
+enum AppTextKey {
+    case allWorkspaces
+    case searchPlaceholder
+    case refresh
+    case settings
+    case sort
+    case clearSearch
+    case openRoot
+    case rootDirectory
+    case noMatchingFolders
+    case pin
+    case unpin
+    case openInFinder
+    case pinned
+    case quit
+    case folders
+    case groups
+    case results
+    case scanned
+    case folderSettings
+    case preferences
+    case language
+    case appearance
+    case font
+    case fontSize
+    case addFolder
+    case done
+    case close
+    case expand
+    case collapse
+    case remove
+    case depth
 }
 
 @Observable
@@ -82,18 +194,42 @@ final class FolderNavigatorModel {
     var sortMode: FolderSortMode = .smart {
         didSet { saveSortMode() }
     }
+    var language: AppLanguage = .chinese {
+        didSet { savePreferences() }
+    }
+    var appearance: AppAppearance = .system {
+        didSet {
+            savePreferences()
+            appearance.apply()
+        }
+    }
+    var fontFamily: AppFontFamily = .system {
+        didSet { savePreferences() }
+    }
+    var fontSize: Double = 13 {
+        didSet {
+            fontSize = min(max(fontSize, 12), 16)
+            savePreferences()
+        }
+    }
     var isExpanded = false
     var showingSettings = false
 
     private let defaultsKey = "folder-roots-v1"
     private let usageDefaultsKey = "folder-usage-v1"
     private let sortModeDefaultsKey = "folder-sort-mode-v1"
+    private let languageDefaultsKey = "app-language-v1"
+    private let appearanceDefaultsKey = "app-appearance-v1"
+    private let fontFamilyDefaultsKey = "app-font-family-v1"
+    private let fontSizeDefaultsKey = "app-font-size-v1"
     private let fileManager = FileManager.default
 
     init() {
         loadConfiguration()
         loadUsage()
         loadSortMode()
+        loadPreferences()
+        appearance.apply()
         reload()
     }
 
@@ -162,7 +298,7 @@ final class FolderNavigatorModel {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "添加"
+        panel.prompt = text(.addFolder)
         if panel.runModal() == .OK, let url = panel.url {
             addRoot(url, maxDepth: 4)
         }
@@ -197,16 +333,91 @@ final class FolderNavigatorModel {
 
     var selectedPath: String {
         let focused = selectedURL ?? hoveredURL
-        return focused?.path ?? "已扫描 \(scopedItems.count) 个文件夹"
+        return focused?.path ?? "\(text(.scanned)) \(scopedItems.count) \(text(.folders))"
     }
 
     var scopeTitle: String {
         guard let selectedRootID,
               let root = roots.first(where: { $0.id == selectedRootID })
         else {
-            return "全部工作空间"
+            return text(.allWorkspaces)
         }
         return root.url.lastPathComponent.isEmpty ? root.url.path : root.url.lastPathComponent
+    }
+
+    var baseFontSize: CGFloat {
+        CGFloat(fontSize)
+    }
+
+    func font(_ sizeOffset: CGFloat = 0, weight: Font.Weight = .regular) -> Font {
+        .system(size: baseFontSize + sizeOffset, weight: weight, design: fontFamily.design)
+    }
+
+    func text(_ key: AppTextKey) -> String {
+        switch (language, key) {
+        case (.chinese, .allWorkspaces): "全部工作空间"
+        case (.english, .allWorkspaces): "All Workspaces"
+        case (.chinese, .searchPlaceholder): "搜索名称或路径"
+        case (.english, .searchPlaceholder): "Search name or path"
+        case (.chinese, .refresh): "刷新"
+        case (.english, .refresh): "Refresh"
+        case (.chinese, .settings): "配置"
+        case (.english, .settings): "Settings"
+        case (.chinese, .sort): "排序"
+        case (.english, .sort): "Sort"
+        case (.chinese, .clearSearch): "清空搜索"
+        case (.english, .clearSearch): "Clear Search"
+        case (.chinese, .openRoot): "打开根目录"
+        case (.english, .openRoot): "Open Root"
+        case (.chinese, .rootDirectory): "根目录"
+        case (.english, .rootDirectory): "Root"
+        case (.chinese, .noMatchingFolders): "没有匹配的文件夹"
+        case (.english, .noMatchingFolders): "No matching folders"
+        case (.chinese, .pin): "置顶"
+        case (.english, .pin): "Pin"
+        case (.chinese, .unpin): "取消置顶"
+        case (.english, .unpin): "Unpin"
+        case (.chinese, .openInFinder): "Finder 打开"
+        case (.english, .openInFinder): "Open in Finder"
+        case (.chinese, .pinned): "置顶"
+        case (.english, .pinned): "Pinned"
+        case (.chinese, .quit): "退出"
+        case (.english, .quit): "Quit"
+        case (.chinese, .folders): "文件夹"
+        case (.english, .folders): "folders"
+        case (.chinese, .groups): "组"
+        case (.english, .groups): "groups"
+        case (.chinese, .results): "结果"
+        case (.english, .results): "results"
+        case (.chinese, .scanned): "已扫描"
+        case (.english, .scanned): "Scanned"
+        case (.chinese, .folderSettings): "文件夹"
+        case (.english, .folderSettings): "Folders"
+        case (.chinese, .preferences): "偏好"
+        case (.english, .preferences): "Preferences"
+        case (.chinese, .language): "语言"
+        case (.english, .language): "Language"
+        case (.chinese, .appearance): "外观"
+        case (.english, .appearance): "Appearance"
+        case (.chinese, .font): "字体"
+        case (.english, .font): "Font"
+        case (.chinese, .fontSize): "字号"
+        case (.english, .fontSize): "Size"
+        case (.chinese, .addFolder): "添加文件夹"
+        case (.english, .addFolder): "Add Folder"
+        case (.chinese, .done): "完成"
+        case (.english, .done): "Done"
+        case (.chinese, .close): "关闭"
+        case (.english, .close): "Close"
+        case (.chinese, .expand): "展开文件夹"
+        case (.english, .expand): "Expand"
+        case (.chinese, .collapse): "收起"
+        case (.english, .collapse): "Collapse"
+        case (.chinese, .remove): "移除"
+        case (.english, .remove): "Remove"
+        case (.chinese, .depth): "深度"
+        case (.english, .depth): "Depth"
+        }
     }
 
     func isSelected(_ item: FolderTreeItem) -> Bool {
@@ -298,6 +509,33 @@ final class FolderNavigatorModel {
 
     private func saveSortMode() {
         UserDefaults.standard.set(sortMode.rawValue, forKey: sortModeDefaultsKey)
+    }
+
+    private func loadPreferences() {
+        if let rawLanguage = UserDefaults.standard.string(forKey: languageDefaultsKey),
+           let savedLanguage = AppLanguage(rawValue: rawLanguage) {
+            language = savedLanguage
+        }
+        if let rawAppearance = UserDefaults.standard.string(forKey: appearanceDefaultsKey),
+           let savedAppearance = AppAppearance(rawValue: rawAppearance) {
+            appearance = savedAppearance
+        }
+        if let rawFontFamily = UserDefaults.standard.string(forKey: fontFamilyDefaultsKey),
+           let savedFontFamily = AppFontFamily(rawValue: rawFontFamily) {
+            fontFamily = savedFontFamily
+        }
+
+        let savedFontSize = UserDefaults.standard.double(forKey: fontSizeDefaultsKey)
+        if savedFontSize > 0 {
+            fontSize = min(max(savedFontSize, 12), 16)
+        }
+    }
+
+    private func savePreferences() {
+        UserDefaults.standard.set(language.rawValue, forKey: languageDefaultsKey)
+        UserDefaults.standard.set(appearance.rawValue, forKey: appearanceDefaultsKey)
+        UserDefaults.standard.set(fontFamily.rawValue, forKey: fontFamilyDefaultsKey)
+        UserDefaults.standard.set(fontSize, forKey: fontSizeDefaultsKey)
     }
 
     private func recordOpen(_ url: URL) {

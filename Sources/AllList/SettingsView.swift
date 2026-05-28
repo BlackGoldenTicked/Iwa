@@ -17,8 +17,8 @@ struct SettingsView: View {
 
     private var header: some View {
         HStack {
-            Text("文件夹配置")
-                .font(.system(size: 16, weight: .bold))
+            Text(model.text(.settings))
+                .font(model.font(3, weight: .bold))
             Spacer()
             Button {
                 dismiss()
@@ -26,12 +26,66 @@ struct SettingsView: View {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.plain)
-            .help("关闭")
+            .help(model.text(.close))
         }
         .padding(18)
     }
 
     private var content: some View {
+        TabView {
+            preferences
+                .tabItem {
+                    Label(model.text(.preferences), systemImage: "textformat.size")
+                }
+
+            folderSettings
+                .tabItem {
+                    Label(model.text(.folderSettings), systemImage: "folder")
+                }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+    }
+
+    private var preferences: some View {
+        Form {
+            Picker(model.text(.language), selection: $model.language) {
+                ForEach(AppLanguage.allCases) { language in
+                    Text(language.title).tag(language)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Picker(model.text(.appearance), selection: $model.appearance) {
+                ForEach(AppAppearance.allCases) { appearance in
+                    Text(appearance.title(language: model.language)).tag(appearance)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Picker(model.text(.font), selection: $model.fontFamily) {
+                ForEach(AppFontFamily.allCases) { family in
+                    Text(family.title(language: model.language)).tag(family)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HStack(spacing: 12) {
+                Text(model.text(.fontSize))
+                Slider(value: $model.fontSize, in: 12...16, step: 1)
+                Text("\(Int(model.fontSize))px")
+                    .font(model.font(weight: .semibold))
+                    .frame(width: 44, alignment: .trailing)
+            }
+
+            Text("Aa 字体预览 / Font Preview")
+                .font(model.font(2, weight: .semibold))
+                .padding(.top, 8)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var folderSettings: some View {
         List {
             ForEach(model.roots) { root in
                 RootConfigRow(root: root, model: model)
@@ -45,16 +99,17 @@ struct SettingsView: View {
             Button {
                 model.chooseRoot()
             } label: {
-                Label("添加文件夹", systemImage: "plus")
+                Label(model.text(.addFolder), systemImage: "plus")
             }
 
             Spacer()
 
-            Button("完成") {
+            Button(model.text(.done)) {
                 dismiss()
             }
             .keyboardShortcut(.defaultAction)
         }
+        .font(model.font())
         .padding(18)
     }
 }
@@ -76,17 +131,17 @@ struct RootConfigRow: View {
                 .foregroundStyle(.blue)
             VStack(alignment: .leading, spacing: 3) {
                 Text(root.url.lastPathComponent.isEmpty ? root.url.path : root.url.lastPathComponent)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(model.font(weight: .semibold))
                     .lineLimit(1)
                 Text(root.url.path)
-                    .font(.system(size: 11))
+                    .font(model.font(-2))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer()
 
-            Stepper("深度 \(depth)", value: $depth, in: 0...8)
-                .frame(width: 116)
+            Stepper("\(model.text(.depth)) \(depth)", value: $depth, in: 0...8)
+                .frame(minWidth: 116)
                 .onChange(of: depth) { _, newValue in
                     model.updateRoot(root, maxDepth: newValue)
                 }
@@ -97,9 +152,9 @@ struct RootConfigRow: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
-            .help("移除")
+            .help(model.text(.remove))
         }
+        .font(model.font())
         .padding(.vertical, 5)
     }
 }
-

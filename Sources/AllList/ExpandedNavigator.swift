@@ -28,7 +28,7 @@ struct ExpandedNavigator: View {
     private var toolbar: some View {
         HStack(spacing: 12) {
             Menu {
-                Button("全部工作空间") {
+                Button(model.text(.allWorkspaces)) {
                     model.selectedRootID = nil
                 }
                 Divider()
@@ -44,9 +44,9 @@ struct ExpandedNavigator: View {
             .menuStyle(.borderlessButton)
             .frame(minWidth: 140, maxWidth: 220, alignment: .leading)
 
-            Picker("排序", selection: $model.sortMode) {
+            Picker(model.text(.sort), selection: $model.sortMode) {
                 ForEach(FolderSortMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
+                    Text(mode.title(language: model.language)).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
@@ -54,10 +54,10 @@ struct ExpandedNavigator: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("搜索名称或路径", text: $model.searchText)
+                TextField(model.text(.searchPlaceholder), text: $model.searchText)
                     .textFieldStyle(.plain)
             }
-            .font(.system(size: 13))
+            .font(model.font())
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 34)
             .background(
@@ -72,7 +72,7 @@ struct ExpandedNavigator: View {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(.plain)
-            .controlButton("刷新")
+            .controlButton(model.text(.refresh), font: model.font(1, weight: .semibold))
 
             Button {
                 model.showingSettings = true
@@ -80,7 +80,7 @@ struct ExpandedNavigator: View {
                 Image(systemName: "slider.horizontal.3")
             }
             .buttonStyle(.plain)
-            .controlButton("配置")
+            .controlButton(model.text(.settings), font: model.font(1, weight: .semibold))
         }
         .padding(.horizontal, 18)
     }
@@ -88,11 +88,11 @@ struct ExpandedNavigator: View {
     private var statusBar: some View {
         HStack(spacing: 8) {
             Label(statusText, systemImage: model.isSearching ? "line.3.horizontal.decrease.circle" : "bolt.fill")
-                .font(.system(size: 12, weight: .semibold))
+                .font(model.font(-1, weight: .semibold))
                 .foregroundStyle(.secondary)
 
             Text(model.selectedPath)
-                .font(.system(size: 12))
+                .font(model.font(-1))
                 .foregroundStyle(.primary.opacity(0.64))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,7 +105,7 @@ struct ExpandedNavigator: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help("清空搜索")
+                .help(model.text(.clearSearch))
             }
         }
         .padding(.horizontal, 18)
@@ -115,7 +115,7 @@ struct ExpandedNavigator: View {
         ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if model.displayedGroups.isEmpty {
-                    EmptyGridState()
+                    EmptyGridState(model: model)
                         .frame(maxWidth: .infinity, minHeight: 320)
                 } else {
                     ForEach(model.displayedGroups) { group in
@@ -134,9 +134,9 @@ struct ExpandedNavigator: View {
 
     private var statusText: String {
         if model.isSearching {
-            return "\(model.displayedItemCount) 个结果"
+            return "\(model.displayedItemCount) \(model.text(.results))"
         }
-        return "\(model.displayedGroups.count) 组，\(model.displayedItemCount) 个文件夹"
+        return "\(model.displayedGroups.count) \(model.text(.groups)), \(model.displayedItemCount) \(model.text(.folders))"
     }
 }
 
@@ -149,16 +149,16 @@ struct GridSection: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(group.title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(model.font(2, weight: .bold))
                     .foregroundStyle(.primary.opacity(0.82))
                     .lineLimit(1)
 
-                Text("\(group.items.count) 个")
-                    .font(.system(size: 11, weight: .semibold))
+                Text("\(group.items.count) \(model.text(.folders))")
+                    .font(model.font(-2, weight: .semibold))
                     .foregroundStyle(.secondary)
 
                 Text(group.rootPath)
-                    .font(.system(size: 11))
+                    .font(model.font(-2))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,7 +170,7 @@ struct GridSection: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help("打开根目录")
+                .help(model.text(.openRoot))
             }
             .padding(.horizontal, 2)
 
@@ -179,16 +179,7 @@ struct GridSection: View {
                     FolderGridTile(
                         item: item,
                         parentPath: model.parentRelativePath(for: item),
-                        usage: model.usage(for: item),
-                        selected: model.isSelected(item),
-                        action: {
-                            withAnimation(.easeOut(duration: 0.14)) {
-                                model.select(item.node)
-                            }
-                        },
-                        pinAction: {
-                            model.togglePinned(item)
-                        },
+                        model: model,
                         hoverAction: { hovering in
                             model.setHovered(hovering ? item : nil)
                         }
@@ -202,14 +193,23 @@ struct GridSection: View {
 struct FolderGridTile: View {
     let item: FolderTreeItem
     let parentPath: String
-    let usage: FolderUsage
-    let selected: Bool
-    let action: () -> Void
-    let pinAction: () -> Void
+    @Bindable var model: FolderNavigatorModel
     let hoverAction: (Bool) -> Void
 
+    private var usage: FolderUsage {
+        model.usage(for: item)
+    }
+
+    private var selected: Bool {
+        model.isSelected(item)
+    }
+
     var body: some View {
-        Button(action: action) {
+        Button {
+            withAnimation(.easeOut(duration: 0.14)) {
+                model.select(item.node)
+            }
+        } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: usage.isPinned ? "folder.fill.badge.star" : "folder.fill")
@@ -224,14 +224,14 @@ struct FolderGridTile: View {
                 }
 
                 Text(item.node.name)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(model.font(1, weight: .semibold))
                     .foregroundStyle(selected ? Color.blue : Color.primary.opacity(0.86))
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
 
                 Text(parentPath)
-                    .font(.system(size: 11))
+                    .font(model.font(-2))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
 
@@ -241,12 +241,12 @@ struct FolderGridTile: View {
                             .labelStyle(.titleAndIcon)
                     }
                     if usage.isPinned {
-                        Label("置顶", systemImage: "pin.fill")
+                        Label(model.text(.pinned), systemImage: "pin.fill")
                             .labelStyle(.titleAndIcon)
                     }
                     Spacer()
                 }
-                .font(.system(size: 10, weight: .semibold))
+                .font(model.font(-3, weight: .semibold))
                 .foregroundStyle(selected ? Color.blue : Color.secondary)
                 .frame(height: 14)
             }
@@ -257,11 +257,11 @@ struct FolderGridTile: View {
         .buttonStyle(.plain)
         .help(item.path)
         .contextMenu {
-            Button(usage.isPinned ? "取消置顶" : "置顶") {
-                pinAction()
+            Button(usage.isPinned ? model.text(.unpin) : model.text(.pin)) {
+                model.togglePinned(item)
             }
-            Button("Finder 打开") {
-                action()
+            Button(model.text(.openInFinder)) {
+                model.select(item.node)
             }
         }
         .onHover(perform: hoverAction)
@@ -294,7 +294,7 @@ struct CountBadge: View {
 
     var body: some View {
         Text("\(value)")
-            .font(.system(size: 11, weight: .bold))
+            .font(.system(size: 11, weight: .bold, design: .rounded))
             .foregroundStyle(selected ? Color.blue : Color.secondary)
             .padding(.horizontal, 7)
             .frame(height: 20)
@@ -306,22 +306,24 @@ struct CountBadge: View {
 }
 
 struct EmptyGridState: View {
+    let model: FolderNavigatorModel
+
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "folder.badge.questionmark")
                 .font(.system(size: 30, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text("没有匹配的文件夹")
-                .font(.system(size: 14, weight: .semibold))
+            Text(model.text(.noMatchingFolders))
+                .font(model.font(1, weight: .semibold))
                 .foregroundStyle(.primary.opacity(0.72))
         }
     }
 }
 
 private extension View {
-    func controlButton(_ help: String) -> some View {
+    func controlButton(_ help: String, font: Font) -> some View {
         self
-            .font(.system(size: 14, weight: .semibold))
+            .font(font)
             .foregroundStyle(.primary.opacity(0.72))
             .frame(width: 34, height: 34)
             .background(
