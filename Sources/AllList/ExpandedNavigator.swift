@@ -4,7 +4,7 @@ struct ExpandedNavigator: View {
     @Bindable var model: FolderNavigatorModel
 
     private let columns = [
-        GridItem(.adaptive(minimum: 136, maximum: 170), spacing: 10)
+        GridItem(.adaptive(minimum: 148), spacing: 10)
     ]
 
     var body: some View {
@@ -42,7 +42,7 @@ struct ExpandedNavigator: View {
                     .lineLimit(1)
             }
             .menuStyle(.borderlessButton)
-            .frame(width: 170, alignment: .leading)
+            .frame(minWidth: 140, maxWidth: 220, alignment: .leading)
 
             Picker("排序", selection: $model.sortMode) {
                 ForEach(FolderSortMode.allCases) { mode in
@@ -50,7 +50,6 @@ struct ExpandedNavigator: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(width: 220)
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
@@ -115,25 +114,17 @@ struct ExpandedNavigator: View {
     private var gridContent: some View {
         ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(alignment: .leading, spacing: 16) {
-                if model.displayedItems.isEmpty {
+                if model.displayedGroups.isEmpty {
                     EmptyGridState()
                         .frame(maxWidth: .infinity, minHeight: 320)
                 } else {
-                    if !model.isSearching && !model.quickAccessItems.isEmpty {
+                    ForEach(model.displayedGroups) { group in
                         GridSection(
-                            title: "常用",
-                            items: model.quickAccessItems,
+                            group: group,
                             columns: columns,
                             model: model
                         )
                     }
-
-                    GridSection(
-                        title: model.isSearching ? "搜索结果" : (model.quickAccessItems.isEmpty ? "全部文件夹" : "其他文件夹"),
-                        items: secondaryItems,
-                        columns: columns,
-                        model: model
-                    )
                 }
             }
             .padding(.horizontal, 16)
@@ -143,41 +134,51 @@ struct ExpandedNavigator: View {
 
     private var statusText: String {
         if model.isSearching {
-            return "\(model.displayedItems.count) 个结果"
+            return "\(model.displayedItemCount) 个结果"
         }
-        if model.quickAccessItems.isEmpty {
-            return "\(model.displayedItems.count) 个文件夹"
-        }
-        return "\(model.quickAccessItems.count) 个常用，\(model.displayedItems.count) 个文件夹"
-    }
-
-    private var secondaryItems: [FolderTreeItem] {
-        guard !model.isSearching, !model.quickAccessItems.isEmpty else {
-            return model.displayedItems
-        }
-        let quickIDs = Set(model.quickAccessItems.map(\.id))
-        return model.displayedItems.filter { !quickIDs.contains($0.id) }
+        return "\(model.displayedGroups.count) 组，\(model.displayedItemCount) 个文件夹"
     }
 }
 
 struct GridSection: View {
-    let title: String
-    let items: [FolderTreeItem]
+    let group: FolderItemGroup
     let columns: [GridItem]
     @Bindable var model: FolderNavigatorModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.primary.opacity(0.72))
-                .padding(.horizontal, 2)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(group.title)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.primary.opacity(0.82))
+                    .lineLimit(1)
+
+                Text("\(group.items.count) 个")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                Text(group.rootPath)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    model.openRoot(group)
+                } label: {
+                    Image(systemName: "arrow.up.forward.app")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("打开根目录")
+            }
+            .padding(.horizontal, 2)
 
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                ForEach(items) { item in
+                ForEach(group.items) { item in
                     FolderGridTile(
                         item: item,
-                        relativePath: model.relativePath(for: item),
+                        parentPath: model.parentRelativePath(for: item),
                         usage: model.usage(for: item),
                         selected: model.isSelected(item),
                         action: {
@@ -200,7 +201,7 @@ struct GridSection: View {
 
 struct FolderGridTile: View {
     let item: FolderTreeItem
-    let relativePath: String
+    let parentPath: String
     let usage: FolderUsage
     let selected: Bool
     let action: () -> Void
@@ -225,14 +226,14 @@ struct FolderGridTile: View {
                 Text(item.node.name)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(selected ? Color.blue : Color.primary.opacity(0.86))
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
 
-                Text(relativePath)
+                Text(parentPath)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
 
                 HStack(spacing: 6) {
                     if usage.openCount > 0 {
@@ -250,7 +251,6 @@ struct FolderGridTile: View {
                 .frame(height: 14)
             }
             .padding(12)
-            .frame(height: 132)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(tileBackground)
         }

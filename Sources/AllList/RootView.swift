@@ -5,7 +5,13 @@ struct RootView: View {
     @Environment(\.floatingPanel) private var panel
 
     private let bubbleSize: CGFloat = 28
-    private let expandedSize = CGSize(width: 1120, height: 700)
+    private var expandedSize: CGSize {
+        let screenFrame = panel?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1120, height: 700)
+        return CGSize(
+            width: min(max(screenFrame.width * 0.72, 760), screenFrame.width - 80),
+            height: min(max(screenFrame.height * 0.72, 520), screenFrame.height - 80)
+        )
+    }
 
     var body: some View {
         ZStack(alignment: .leading) {

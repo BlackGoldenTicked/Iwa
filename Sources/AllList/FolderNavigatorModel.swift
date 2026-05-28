@@ -34,6 +34,14 @@ struct FolderTreeItem: Identifiable, Hashable {
     let path: String
 }
 
+struct FolderItemGroup: Identifiable, Hashable {
+    let id: UUID
+    let title: String
+    let rootPath: String
+    let rootItem: FolderTreeItem?
+    let items: [FolderTreeItem]
+}
+
 struct FolderUsage: Codable, Hashable {
     var openCount: Int
     var lastOpened: Date?
@@ -173,13 +181,12 @@ final class FolderNavigatorModel {
         return sortedSearchResults(matches, query: query)
     }
 
-    var quickAccessItems: [FolderTreeItem] {
-        sorted(scopedItems.filter { item in
-            let usage = usage(for: item)
-            return usage.isPinned || usage.openCount > 0
-        })
-        .prefix(12)
-        .map { $0 }
+    var displayedGroups: [FolderItemGroup] {
+        groups(for: displayedItems)
+    }
+
+    var displayedItemCount: Int {
+        displayedGroups.reduce(0) { $0 + $1.items.count }
     }
 
     var isSearching: Bool {
@@ -216,6 +223,33 @@ final class FolderNavigatorModel {
         let rootPath = root.url.path
         guard path != rootPath else { return root.url.lastPathComponent }
         return String(path.dropFirst(rootPath.count + 1))
+    }
+
+    func parentRelativePath(for item: FolderTreeItem) -> String {
+        guard let root = roots.first(where: { contains(url: item.node.url, in: $0.url) }) else {
+            return item.node.url.deletingLastPathComponent().path
+        }
+
+        let parentURL = item.node.url.deletingLastPathComponent().standardizedFileURL
+        let rootURL = root.url.standardizedFileURL
+        if item.node.url.standardizedFileURL == rootURL {
+            return "根目录"
+        }
+        if parentURL == rootURL {
+            return "根目录"
+        }
+
+        let parentPath = parentURL.path
+        let rootPath = rootURL.path
+        guard parentPath.hasPrefix(rootPath + "/") else {
+            return parentPath
+        }
+        return String(parentPath.dropFirst(rootPath.count + 1))
+    }
+
+    func openRoot(_ group: FolderItemGroup) {
+        guard let rootItem = group.rootItem else { return }
+        select(rootItem.node)
     }
 
     private func loadConfiguration() {
@@ -280,6 +314,28 @@ final class FolderNavigatorModel {
             return visibleItems
         }
         return visibleItems.filter { contains(url: $0.node.url, in: root.url) }
+    }
+
+    private func groups(for items: [FolderTreeItem]) -> [FolderItemGroup] {
+        roots.compactMap { root in
+            if let selectedRootID, root.id != selectedRootID {
+                return nil
+            }
+
+            let rootItems = items.filter { contains(url: $0.node.url, in: root.url) }
+            let rootURL = root.url.standardizedFileURL
+            let rootItem = rootItems.first { $0.node.url.standardizedFileURL == rootURL }
+            let childItems = rootItems.filter { $0.node.url.standardizedFileURL != rootURL }
+
+            guard rootItem != nil || !childItems.isEmpty else { return nil }
+            return FolderItemGroup(
+                id: root.id,
+                title: root.url.lastPathComponent.isEmpty ? root.url.path : root.url.lastPathComponent,
+                rootPath: root.url.path,
+                rootItem: rootItem,
+                items: childItems
+            )
+        }
     }
 
     private func sorted(_ items: [FolderTreeItem]) -> [FolderTreeItem] {
