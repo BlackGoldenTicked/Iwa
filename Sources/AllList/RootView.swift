@@ -98,6 +98,11 @@ struct BubbleButton: View {
         }
         .buttonStyle(.plain)
         .help(isExpanded ? "收起" : "展开文件夹")
+        .contextMenu {
+            Button("退出") {
+                NSApp.terminate(nil)
+            }
+        }
     }
 }
 
