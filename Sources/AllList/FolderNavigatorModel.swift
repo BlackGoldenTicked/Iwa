@@ -119,6 +119,8 @@ final class FolderNavigatorModel {
         recordOpen(node.url)
         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: node.url.path)
         selectedURL = node.url
+        hoveredURL = nil
+        isExpanded = false
     }
 
     func setHovered(_ item: FolderTreeItem?) {

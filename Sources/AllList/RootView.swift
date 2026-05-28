@@ -25,7 +25,6 @@ struct RootView: View {
             BubbleButton(isExpanded: model.isExpanded) {
                 withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                     model.toggleExpanded()
-                    resizeWindow()
                 }
             }
             .frame(width: bubbleSize, height: bubbleSize)
@@ -42,6 +41,9 @@ struct RootView: View {
         }
         .onAppear {
             resizeWindow(animated: false)
+        }
+        .onChange(of: model.isExpanded) { _, _ in
+            resizeWindow()
         }
     }
 
