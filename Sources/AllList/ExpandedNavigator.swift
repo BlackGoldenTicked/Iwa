@@ -1,10 +1,76 @@
 import SwiftUI
 
+enum ExpandedLayout {
+    static let tileMinWidth: CGFloat = 168
+    static let tileHeight: CGFloat = 64
+    static let gridSpacing: CGFloat = 12
+    static let gridHorizontalPadding: CGFloat = 16
+
+    static let groupTitleHeight: CGFloat = 26
+    static let groupTitleSpacing: CGFloat = 12
+    static let groupSpacing: CGFloat = 16
+
+    static let topPadding: CGFloat = 16
+    static let toolbarHeight: CGFloat = 36
+    static let statusHeight: CGFloat = 22
+    static let sectionSpacing: CGFloat = 12
+    static let bottomPadding: CGFloat = 18
+    static let emptyStateHeight: CGFloat = 320
+
+    static let minWidth: CGFloat = 560
+    static let minHeight: CGFloat = 248
+    static let columnCap = 6
+    static let screenInset: CGFloat = 80
+
+    /// Width that lays out exactly `columns` adaptive tiles inside the grid padding.
+    private static func width(forColumns columns: Int) -> CGFloat {
+        CGFloat(columns) * (tileMinWidth + gridSpacing) - gridSpacing + gridHorizontalPadding * 2
+    }
+
+    /// Columns the adaptive grid produces at a given panel width.
+    private static func columns(fittingWidth width: CGFloat) -> Int {
+        let available = width - gridHorizontalPadding * 2
+        return max(1, Int((available + gridSpacing) / (tileMinWidth + gridSpacing)))
+    }
+
+    /// Content-fit panel size for the currently displayed groups.
+    static func size(for groups: [FolderItemGroup], in screen: CGSize) -> CGSize {
+        let maxWidth = max(minWidth, screen.width - screenInset)
+        let maxHeight = max(minHeight, screen.height - screenInset)
+
+        let maxColumnsByScreen = columns(fittingWidth: maxWidth)
+        let widestGroup = groups.map(\.items.count).max() ?? 0
+        let desiredColumns = max(1, min(min(maxColumnsByScreen, columnCap), max(1, widestGroup)))
+
+        let panelWidth = min(max(width(forColumns: desiredColumns), minWidth), maxWidth)
+        let actualColumns = columns(fittingWidth: panelWidth)
+
+        let chrome = topPadding + toolbarHeight + sectionSpacing + statusHeight + sectionSpacing + bottomPadding
+
+        let gridHeight: CGFloat
+        if groups.isEmpty {
+            gridHeight = emptyStateHeight
+        } else {
+            gridHeight = groups.enumerated().reduce(CGFloat.zero) { partial, entry in
+                let (index, group) = entry
+                let rows = max(1, Int(ceil(Double(group.items.count) / Double(actualColumns))))
+                let groupHeight = groupTitleHeight + groupTitleSpacing
+                    + CGFloat(rows) * tileHeight + CGFloat(rows - 1) * gridSpacing
+                let gap = index < groups.count - 1 ? groupSpacing : 0
+                return partial + groupHeight + gap
+            }
+        }
+
+        let panelHeight = min(max(chrome + gridHeight, minHeight), maxHeight)
+        return CGSize(width: panelWidth, height: panelHeight)
+    }
+}
+
 struct ExpandedNavigator: View {
     @Bindable var model: FolderNavigatorModel
 
     private let columns = [
-        GridItem(.adaptive(minimum: 148), spacing: 10)
+        GridItem(.adaptive(minimum: ExpandedLayout.tileMinWidth), spacing: ExpandedLayout.gridSpacing)
     ]
 
     var body: some View {
@@ -185,7 +251,7 @@ struct GridSection: View {
             }
             .padding(.horizontal, 2)
 
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                 ForEach(group.items) { item in
                     FolderGridTile(
                         item: item,
@@ -205,6 +271,10 @@ struct FolderGridTile: View {
     @Bindable var model: FolderNavigatorModel
     let hoverAction: (Bool) -> Void
 
+    @State private var isHovering = false
+
+    private let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
     private var usage: FolderUsage {
         model.usage(for: item)
     }
@@ -213,8 +283,8 @@ struct FolderGridTile: View {
         model.isSelected(item)
     }
 
-    private var tileColor: Color {
-        selected ? Color.blue : model.effectiveFolderColor(for: item).color
+    private var folderColor: Color {
+        model.effectiveFolderColor(for: item).color
     }
 
     var body: some View {
@@ -223,26 +293,33 @@ struct FolderGridTile: View {
                 model.select(item.node)
             }
         } label: {
-            HStack(spacing: 10) {
-                FolderTileIcon(
-                    usage: usage,
-                    color: tileColor
-                )
-                .frame(width: 28, height: 28, alignment: .leading)
+            HStack(spacing: 11) {
+                FolderTileIcon(usage: usage, color: folderColor, size: 40)
 
                 Text(item.node.name)
                     .font(model.font(1, weight: .semibold))
-                    .foregroundStyle(selected ? Color.blue : Color.primary.opacity(0.86))
+                    .foregroundStyle(.primary.opacity(0.92))
                     .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 12)
-            .frame(height: 56)
+            .frame(height: 64)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(tileBackground)
+            .background(cardBackground)
+            .clipShape(shape)
+            .overlay(cardBorder)
+            .shadow(
+                color: shadowColor,
+                radius: (isHovering || selected) ? 13 : 7,
+                y: (isHovering || selected) ? 6 : 3
+            )
+            .scaleEffect(isHovering ? 1.03 : 1)
         }
         .buttonStyle(.plain)
         .help(item.path)
+        .animation(.easeOut(duration: 0.16), value: isHovering)
+        .animation(.easeOut(duration: 0.16), value: selected)
         .contextMenu {
             Button(usage.isPinned ? model.text(.unpin) : model.text(.pin)) {
                 model.togglePinned(item)
@@ -283,66 +360,131 @@ struct FolderGridTile: View {
                 model.hide(item)
             }
         }
-        .onHover(perform: hoverAction)
+        .onHover { hovering in
+            isHovering = hovering
+            hoverAction(hovering)
+        }
+    }
+
+    private var shadowColor: Color {
+        if selected { return Color.blue.opacity(0.32) }
+        if isHovering { return folderColor.opacity(0.36) }
+        return Color.black.opacity(0.14)
     }
 
     @ViewBuilder
-    private var tileBackground: some View {
-        if selected {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(0.82))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.blue.opacity(0.48), lineWidth: 1)
+    private var cardBackground: some View {
+        ZStack {
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(isHovering ? 0.6 : 0.46),
+                        Color.white.opacity(isHovering ? 0.36 : 0.22)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-                .shadow(color: Color.blue.opacity(0.16), radius: 10, y: 4)
-        } else {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(0.38))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.white.opacity(0.44), lineWidth: 1)
+            )
+            shape.fill(
+                LinearGradient(
+                    colors: [folderColor.opacity(0.2), folderColor.opacity(0.05)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
+            )
         }
+    }
+
+    private var cardBorder: some View {
+        shape.strokeBorder(
+            LinearGradient(
+                colors: selected
+                    ? [Color.blue.opacity(0.9), Color.blue.opacity(0.4)]
+                    : [Color.white.opacity(0.78), Color.white.opacity(0.16)],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            lineWidth: selected ? 1.6 : 1
+        )
     }
 }
 
 private struct FolderTileIcon: View {
     let usage: FolderUsage
     let color: Color
+    var size: CGFloat = 40
+
+    private var chipShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+    }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            icon
+            chip
 
             if usage.isPinned {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: size * 0.26, weight: .bold))
                     .foregroundStyle(.yellow)
+                    .padding(2)
                     .background(
-                        Circle()
-                            .fill(Color.white.opacity(0.92))
-                            .frame(width: 13, height: 13)
+                        Circle().fill(Color.white)
+                            .shadow(color: .black.opacity(0.2), radius: 1)
                     )
-                    .offset(x: 1, y: 1)
+                    .offset(x: 3, y: 3)
             }
         }
+        .frame(width: size, height: size)
     }
 
     @ViewBuilder
-    private var icon: some View {
+    private var chip: some View {
         if let iconPath = usage.iconPath,
            let image = NSImage(contentsOfFile: iconPath) {
             Image(nsImage: image)
                 .resizable()
-                .scaledToFit()
-                .frame(width: 24, height: 24)
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(chipShape)
+                .overlay(chipShape.strokeBorder(Color.white.opacity(0.4), lineWidth: 0.8))
+                .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
         } else {
-            Image(systemName: "folder.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(color)
+            chipShape
+                .fill(
+                    LinearGradient(
+                        colors: [color.lightened(by: 0.28), color],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    chipShape.fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.5), Color.clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                )
+                .overlay(
+                    Image(systemName: "folder.fill")
+                        .font(.system(size: size * 0.44, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: color.opacity(0.55), radius: 1, y: 1)
+                )
+                .overlay(chipShape.strokeBorder(Color.white.opacity(0.4), lineWidth: 0.8))
+                .shadow(color: color.opacity(0.5), radius: 5, y: 2)
         }
+    }
+}
+
+private extension Color {
+    func lightened(by amount: CGFloat) -> Color {
+        let base = NSColor(self)
+        guard let blended = base.blended(withFraction: amount, of: .white) else {
+            return self
+        }
+        return Color(nsColor: blended)
     }
 }
 

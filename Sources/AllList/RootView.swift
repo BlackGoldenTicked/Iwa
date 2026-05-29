@@ -15,9 +15,9 @@ struct RootView: View {
 
     private var expandedSize: CGSize {
         let screenFrame = panel?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1120, height: 700)
-        return CGSize(
-            width: min(max(screenFrame.width * 0.72, 760), screenFrame.width - 80),
-            height: min(max(screenFrame.height * 0.72, 520), screenFrame.height - 80)
+        return ExpandedLayout.size(
+            for: model.displayedGroups,
+            in: CGSize(width: screenFrame.width, height: screenFrame.height)
         )
     }
 
@@ -72,6 +72,16 @@ struct RootView: View {
         .onChange(of: model.bubbleSize) { _, _ in
             resizeWindow(animated: false)
         }
+        .onChange(of: model.displayedItemCount) { _, _ in
+            if model.isExpanded {
+                resizeWindow(animated: true)
+            }
+        }
+        .onChange(of: model.selectedRootID) { _, _ in
+            if model.isExpanded {
+                resizeWindow(animated: true)
+            }
+        }
     }
 
     private func resizeWindow(animated: Bool = true) {
@@ -88,7 +98,7 @@ struct RootView: View {
         let topY = frame.maxY
         frame.size = newSize
         frame.origin.y = topY - newSize.height
-        panel.setFrame(frame, display: true)
+        panel.setFrame(frame, display: true, animate: animated)
         panel.contentView?.needsDisplay = true
         panel.contentView?.displayIfNeeded()
     }
