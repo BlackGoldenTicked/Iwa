@@ -1,169 +1,490 @@
+import AppKit
 import SwiftUI
+
+private enum SettingsTab: CaseIterable, Identifiable {
+    case general
+    case folders
+    case hidden
+
+    var id: Self { self }
+
+    @MainActor
+    func title(model: FolderNavigatorModel) -> String {
+        switch self {
+        case .general: model.text(.preferences)
+        case .folders: model.text(.folderSettings)
+        case .hidden: model.text(.hiddenFolders)
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .general: "gearshape"
+        case .folders: "folder"
+        case .hidden: "eye.slash"
+        }
+    }
+}
 
 struct SettingsView: View {
     @Bindable var model: FolderNavigatorModel
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedTab: SettingsTab = .general
+
+    private let bubbleSizeOptions = [16.0, 24.0, 32.0, 48.0, 96.0]
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            content
+            HStack(spacing: 0) {
+                sidebar
+                Divider()
+                detail
+            }
             Divider()
             footer
         }
-        .background(.regularMaterial)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var header: some View {
         HStack {
             Text(model.text(.settings))
-                .font(model.font(3, weight: .bold))
+                .font(model.font(5, weight: .bold))
             Spacer()
             Button {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
+                    .font(.system(size: 15, weight: .semibold))
             }
             .buttonStyle(.plain)
+            .frame(width: 32, height: 32)
+            .contentShape(Rectangle())
             .help(model.text(.close))
         }
-        .padding(18)
+        .padding(.horizontal, 22)
+        .frame(height: 62)
     }
 
-    private var content: some View {
-        TabView {
-            preferences
-                .tabItem {
-                    Label(model.text(.preferences), systemImage: "textformat.size")
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(SettingsTab.allCases) { tab in
+                SettingsSidebarButton(
+                    title: tab.title(model: model),
+                    icon: tab.icon,
+                    isSelected: selectedTab == tab,
+                    model: model
+                ) {
+                    selectedTab = tab
                 }
-
-            folderSettings
-                .tabItem {
-                    Label(model.text(.folderSettings), systemImage: "folder")
-                }
-
-            hiddenFolderSettings
-                .tabItem {
-                    Label(model.text(.hiddenFolders), systemImage: "eye.slash")
-                }
+            }
+            Spacer()
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
+        .padding(12)
+        .frame(width: 168)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.65))
     }
 
-    private var preferences: some View {
-        Form {
-            Picker(model.text(.language), selection: $model.language) {
-                ForEach(AppLanguage.allCases) { language in
-                    Text(language.title).tag(language)
-                }
+    private var detail: some View {
+        VStack(spacing: 0) {
+            switch selectedTab {
+            case .general:
+                generalSettings
+            case .folders:
+                folderSettings
+            case .hidden:
+                hiddenFolderSettings
             }
-            .pickerStyle(.segmented)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
 
-            Picker(model.text(.appearance), selection: $model.appearance) {
-                ForEach(AppAppearance.allCases) { appearance in
-                    Text(appearance.title(language: model.language)).tag(appearance)
-                }
-            }
-            .pickerStyle(.segmented)
+    private let controlWidth: CGFloat = 232
 
-            Picker(model.text(.font), selection: $model.fontName) {
-                ForEach(model.availableFontNames, id: \.self) { fontName in
-                    Text(fontName == "System" ? AppFontFamily.system.title(language: model.language) : fontName)
-                        .tag(fontName)
-                }
-            }
-            .pickerStyle(.menu)
-
-            HStack(spacing: 12) {
-                Text(model.text(.folderColor))
-                Spacer()
-                ForEach(FolderColorChoice.allCases) { choice in
-                    Button {
-                        model.folderColor = choice
-                    } label: {
-                        Circle()
-                            .fill(choice.color)
-                            .frame(width: 22, height: 22)
-                            .overlay(
-                                Circle()
-                                    .stroke(model.folderColor == choice ? Color.primary.opacity(0.68) : Color.clear, lineWidth: 2)
-                            )
+    private var generalSettings: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                settingsCard(themeSectionTitle) {
+                    SettingsRow(title: model.text(.language), model: model) {
+                        SettingsSegmentedControl(
+                            items: AppLanguage.allCases,
+                            selection: $model.language,
+                            title: { $0.title },
+                            model: model,
+                            width: controlWidth
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .help(choice.title(language: model.language))
+                    rowDivider
+                    SettingsRow(title: model.text(.appearance), model: model) {
+                        SettingsSegmentedControl(
+                            items: AppAppearance.allCases,
+                            selection: $model.appearance,
+                            title: { $0.title(language: model.language) },
+                            model: model,
+                            width: controlWidth
+                        )
+                    }
+                    rowDivider
+                    SettingsRow(title: model.text(.folderColor), model: model) {
+                        folderColorPicker
+                    }
+                }
+
+                settingsCard(typographySectionTitle) {
+                    SettingsRow(title: model.text(.font), model: model) {
+                        fontPicker
+                    }
+                    rowDivider
+                    fontPreviewRow
+                    rowDivider
+                    SettingsSliderRow(
+                        title: model.text(.fontSize),
+                        value: $model.fontSize,
+                        range: 12...16,
+                        step: 1,
+                        valueText: "\(Int(model.fontSize))px",
+                        model: model,
+                        width: controlWidth
+                    )
+                }
+
+                settingsCard(bubbleSectionTitle) {
+                    SettingsRow(title: model.text(.bubbleImage), model: model) {
+                        bubbleImageButtons
+                    }
+                    rowDivider
+                    SettingsSliderRow(
+                        title: model.text(.bubbleSize),
+                        value: bubbleSizeIndexBinding,
+                        range: 0...Double(bubbleSizeOptions.count - 1),
+                        step: 1,
+                        valueText: "\(Int(model.bubbleSize))px",
+                        model: model,
+                        width: controlWidth
+                    )
                 }
             }
-
-            HStack(spacing: 12) {
-                Text(model.text(.fontSize))
-                Slider(value: $model.fontSize, in: 12...16, step: 1)
-                Text("\(Int(model.fontSize))px")
-                    .font(model.font(weight: .semibold))
-                    .frame(width: 44, alignment: .trailing)
-            }
-
-            Text("Aa 字体预览 / Font Preview")
-                .font(model.font(2, weight: .semibold))
-                .padding(.top, 8)
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .formStyle(.grouped)
+    }
+
+    private var themeSectionTitle: String {
+        model.language == .english ? "Theme & Language" : "主题与语言"
+    }
+
+    private var typographySectionTitle: String {
+        model.language == .english ? "Typography" : "排版"
+    }
+
+    private var bubbleSectionTitle: String {
+        model.language == .english ? "Bubble" : "悬浮球"
+    }
+
+    @ViewBuilder
+    private func settingsCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(model.font(-2, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 6)
+            VStack(spacing: 0) {
+                content()
+            }
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+        }
+    }
+
+    private var rowDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.07))
+            .frame(height: 1)
+            .padding(.leading, 18)
+    }
+
+    private var fontPicker: some View {
+        Picker(model.text(.font), selection: $model.fontName) {
+            ForEach(model.availableFontNames, id: \.self) { fontName in
+                Text(fontName == "System" ? AppFontFamily.system.title(language: model.language) : fontName)
+                    .tag(fontName)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .frame(width: controlWidth)
+    }
+
+    private var fontPreviewRow: some View {
+        HStack(spacing: 16) {
+            Text(model.language == .english ? "Preview" : "预览")
+                .font(model.font(weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.9))
+            Spacer(minLength: 16)
+            Text(model.language == .english ? "The quick brown fox 123" : "敏捷的棕色狐狸 Abg 123")
+                .font(model.font(1, weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.82))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: controlWidth, alignment: .trailing)
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 46)
+    }
+
+    private var folderColorPicker: some View {
+        HStack(spacing: 12) {
+            ForEach(FolderColorChoice.allCases) { choice in
+                Button {
+                    model.folderColor = choice
+                } label: {
+                    Circle()
+                        .fill(choice.color)
+                        .frame(width: 20, height: 20)
+                        .overlay(
+                            Circle()
+                                .stroke(model.folderColor == choice ? Color.primary.opacity(0.76) : Color.clear, lineWidth: 2)
+                        )
+                        .overlay(
+                            Circle().stroke(Color.black.opacity(0.08), lineWidth: 0.5)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help(choice.title(language: model.language))
+            }
+        }
+    }
+
+    private var bubbleImageButtons: some View {
+        HStack(spacing: 8) {
+            Button {
+                model.chooseBubbleImage()
+            } label: {
+                Label(model.text(.chooseImage), systemImage: "photo.on.rectangle.angled")
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button {
+                model.resetBubbleImage()
+            } label: {
+                Label(model.text(.resetImage), systemImage: "arrow.counterclockwise")
+            }
+            .disabled(model.bubbleImagePath.isEmpty)
+        }
+        .font(model.font())
+    }
+
+    private var bubbleSizeIndexBinding: Binding<Double> {
+        Binding {
+            Double(nearestBubbleSizeIndex)
+        } set: { newValue in
+            let index = min(max(Int(newValue.rounded()), 0), bubbleSizeOptions.count - 1)
+            model.bubbleSize = bubbleSizeOptions[index]
+        }
+    }
+
+    private var nearestBubbleSizeIndex: Int {
+        bubbleSizeOptions.indices.min {
+            abs(bubbleSizeOptions[$0] - model.bubbleSize) < abs(bubbleSizeOptions[$1] - model.bubbleSize)
+        } ?? 2
     }
 
     private var folderSettings: some View {
-        List {
-            ForEach(model.roots) { root in
-                RootConfigRow(root: root, model: model)
+        VStack(spacing: 0) {
+            HStack {
+                Button {
+                    model.chooseRoot()
+                } label: {
+                    Label(model.text(.addFolder), systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
+                Spacer()
             }
-        }
-        .listStyle(.inset)
-    }
+            .padding(.horizontal, 20)
+            .frame(height: 54)
+            .border(edge: .bottom)
 
-    private var hiddenFolderSettings: some View {
-        List {
-            if model.hiddenFolderPaths.isEmpty {
-                Text(model.text(.noHiddenFolders))
-                    .foregroundStyle(.secondary)
-                    .font(model.font())
-            } else {
-                ForEach(model.hiddenFolderPaths, id: \.self) { path in
-                    HStack(spacing: 12) {
-                        Image(systemName: "folder")
-                            .foregroundStyle(model.folderColor.color)
-                        Text(path)
-                            .font(model.font())
-                            .lineLimit(1)
-                        Spacer()
-                        Button(model.text(.restore)) {
-                            model.restoreHiddenPath(path)
-                        }
-                        .buttonStyle(.borderless)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(model.roots) { root in
+                        RootConfigRow(root: root, model: model)
                     }
-                    .padding(.vertical, 4)
                 }
             }
         }
-        .listStyle(.inset)
+    }
+
+    private var hiddenFolderSettings: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if model.hiddenFolderPaths.isEmpty {
+                    Text(model.text(.noHiddenFolders))
+                        .font(model.font())
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 240)
+                } else {
+                    ForEach(model.hiddenFolderPaths, id: \.self) { path in
+                        HStack(spacing: 10) {
+                            Image(systemName: "folder")
+                                .foregroundStyle(model.folderColor.color)
+                            Text(path)
+                                .font(model.font())
+                                .lineLimit(1)
+                            Spacer()
+                            Button(model.text(.restore)) {
+                                model.restoreHiddenPath(path)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                        .padding(.horizontal, 20)
+                        .frame(height: 48)
+                        .border(edge: .bottom)
+                    }
+                }
+            }
+        }
     }
 
     private var footer: some View {
         HStack {
-            Button {
-                model.chooseRoot()
-            } label: {
-                Label(model.text(.addFolder), systemImage: "plus")
-            }
-
             Spacer()
-
             Button(model.text(.done)) {
                 dismiss()
             }
+            .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
         }
         .font(model.font())
-        .padding(18)
+        .padding(.horizontal, 22)
+        .frame(height: 58)
+    }
+}
+
+private struct SettingsSidebarButton: View {
+    let title: String
+    let icon: String
+    let isSelected: Bool
+    let model: FolderNavigatorModel
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 18)
+                Text(title)
+                    .font(model.font(weight: .semibold))
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.82))
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isSelected ? Color.accentColor : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct SettingsRow<Content: View>: View {
+    let title: String
+    let model: FolderNavigatorModel
+    private let content: Content
+
+    init(title: String, model: FolderNavigatorModel, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.model = model
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(title)
+                .font(model.font(weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.9))
+            Spacer(minLength: 16)
+            content
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 46)
+    }
+}
+
+private struct SettingsSegmentedControl<Item: Identifiable & Hashable>: View {
+    let items: [Item]
+    @Binding var selection: Item
+    let title: (Item) -> String
+    let model: FolderNavigatorModel
+    var width: CGFloat = 232
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items) { item in
+                Button {
+                    selection = item
+                } label: {
+                    Text(title(item))
+                        .font(model.font(-1, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .foregroundStyle(selection == item ? Color.white : Color.primary.opacity(0.82))
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(selection == item ? Color.accentColor : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .frame(width: width, height: 32)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.primary.opacity(0.08))
+        )
+    }
+}
+
+private struct SettingsSliderRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let valueText: String
+    let model: FolderNavigatorModel
+    var width: CGFloat = 232
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(title)
+                .font(model.font(weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.9))
+            Spacer(minLength: 16)
+            HStack(spacing: 10) {
+                Slider(value: $value, in: range, step: step)
+                Text(valueText)
+                    .font(model.font(-1, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .frame(width: 40, alignment: .trailing)
+            }
+            .frame(width: width)
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 46)
     }
 }
 
@@ -181,8 +502,10 @@ struct RootConfigRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "folder")
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.blue)
-            VStack(alignment: .leading, spacing: 3) {
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(root.url.lastPathComponent.isEmpty ? root.url.path : root.url.lastPathComponent)
                     .font(model.font(weight: .semibold))
                     .lineLimit(1)
@@ -192,12 +515,35 @@ struct RootConfigRow: View {
                     .lineLimit(1)
             }
             Spacer()
-
-            Stepper("\(model.text(.depth)) \(depth)", value: $depth, in: 0...8)
-                .frame(minWidth: 116)
-                .onChange(of: depth) { _, newValue in
-                    model.updateRoot(root, maxDepth: newValue)
+            HStack(spacing: 6) {
+                Text(model.text(.depth))
+                    .foregroundStyle(.secondary)
+                Button {
+                    depth = max(depth - 1, 0)
+                    model.updateRoot(root, maxDepth: depth)
+                } label: {
+                    Image(systemName: "minus")
                 }
+                .buttonStyle(.plain)
+                .depthButton()
+                .disabled(depth <= 0)
+
+                Text("\(depth)")
+                    .font(model.font(weight: .semibold))
+                    .frame(width: 18)
+
+                Button {
+                    depth = min(depth + 1, 8)
+                    model.updateRoot(root, maxDepth: depth)
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.plain)
+                .depthButton()
+                .disabled(depth >= 8)
+            }
+            .font(model.font(-1))
+            .frame(width: 112)
 
             Button {
                 model.removeRoot(root)
@@ -208,6 +554,47 @@ struct RootConfigRow: View {
             .help(model.text(.remove))
         }
         .font(model.font())
-        .padding(.vertical, 5)
+        .padding(.horizontal, 20)
+        .frame(height: 58)
+        .border(edge: .bottom)
+    }
+}
+
+private extension View {
+    func border(edge: Edge, color: Color = Color.black.opacity(0.08), lineWidth: CGFloat = 1) -> some View {
+        overlay(alignment: edge.alignment) {
+            Rectangle()
+                .fill(color)
+                .frame(
+                    width: edge.isVertical ? lineWidth : nil,
+                    height: edge.isVertical ? nil : lineWidth
+                )
+        }
+    }
+
+    func depthButton() -> some View {
+        self
+            .font(.system(size: 10, weight: .bold))
+            .frame(width: 20, height: 20)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.primary.opacity(0.08))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}
+
+private extension Edge {
+    var alignment: Alignment {
+        switch self {
+        case .top: .top
+        case .leading: .leading
+        case .bottom: .bottom
+        case .trailing: .trailing
+        }
+    }
+
+    var isVertical: Bool {
+        self == .leading || self == .trailing
     }
 }

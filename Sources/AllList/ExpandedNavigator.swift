@@ -8,25 +8,34 @@ struct ExpandedNavigator: View {
     ]
 
     var body: some View {
-        VStack(spacing: 12) {
-            toolbar
-            statusBar
-            gridContent
+        ZStack(alignment: .topLeading) {
+            panelBackground
+                .onTapGesture {
+                    model.isExpanded = false
+                }
+
+            VStack(spacing: 12) {
+                toolbar
+                statusBar
+                gridContent
+            }
+            .padding(.top, 16)
         }
-        .padding(.top, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.white.opacity(0.55), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.16), radius: 18, y: 12)
-        )
+    }
+
+    private var panelBackground: some View {
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .fill(.ultraThinMaterial)
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color.white.opacity(0.55), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.16), radius: 18, y: 12)
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private var toolbar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Menu {
                 Button(model.text(.allWorkspaces)) {
                     model.selectedRootID = nil
@@ -38,33 +47,24 @@ struct ExpandedNavigator: View {
                     }
                 }
             } label: {
-                Label(model.scopeTitle, systemImage: "square.grid.2x2")
-                    .lineLimit(1)
+                HStack(spacing: 7) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(model.scopeTitle)
+                        .font(model.font(1, weight: .semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .foregroundStyle(.primary.opacity(0.84))
+                .padding(.horizontal, 11)
+                .frame(height: 36)
+                .background(toolbarCapsule)
+                .contentShape(Capsule())
             }
             .menuStyle(.borderlessButton)
-            .frame(minWidth: 140, maxWidth: 220, alignment: .leading)
-
-            Picker(model.text(.sort), selection: $model.sortMode) {
-                ForEach(FolderSortMode.allCases) { mode in
-                    Text(mode.title(language: model.language)).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField(model.text(.searchPlaceholder), text: $model.searchText)
-                    .textFieldStyle(.plain)
-            }
-            .font(model.font())
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 34)
-            .background(
-                Capsule()
-                    .fill(Color.white.opacity(0.34))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.42), lineWidth: 1))
-            )
+            .frame(minWidth: 154, maxWidth: 230, alignment: .leading)
 
             Button {
                 model.reload()
@@ -72,7 +72,7 @@ struct ExpandedNavigator: View {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(.plain)
-            .controlButton(model.text(.refresh), font: model.font(1, weight: .semibold))
+            .toolbarIconButton(model.text(.refresh), color: Color(red: 0.12, green: 0.45, blue: 0.92))
 
             Button {
                 model.showingSettings = true
@@ -80,9 +80,31 @@ struct ExpandedNavigator: View {
                 Image(systemName: "slider.horizontal.3")
             }
             .buttonStyle(.plain)
-            .controlButton(model.text(.settings), font: model.font(1, weight: .semibold))
+            .toolbarIconButton(model.text(.settings), color: Color(red: 0.43, green: 0.36, blue: 0.82))
+
+            Spacer(minLength: 20)
+
+            HStack(spacing: 6) {
+                ForEach(FolderSortMode.allCases) { mode in
+                    Button {
+                        model.sortMode = mode
+                    } label: {
+                        Label(mode.title(language: model.language), systemImage: mode.iconName)
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.plain)
+                    .sortModeButton(isSelected: model.sortMode == mode, font: model.font(weight: .semibold))
+                    .help(mode.title(language: model.language))
+                }
+            }
         }
         .padding(.horizontal, 18)
+    }
+
+    private var toolbarCapsule: some View {
+        Capsule()
+            .fill(Color.white.opacity(0.42))
+            .overlay(Capsule().stroke(Color.white.opacity(0.54), lineWidth: 1))
     }
 
     private var statusBar: some View {
@@ -130,6 +152,13 @@ struct ExpandedNavigator: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 18)
         }
+        .background(
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    model.isExpanded = false
+                }
+        )
     }
 
     private var statusText: String {
@@ -184,6 +213,10 @@ struct FolderGridTile: View {
         model.isSelected(item)
     }
 
+    private var tileColor: Color {
+        selected ? Color.blue : model.effectiveFolderColor(for: item).color
+    }
+
     var body: some View {
         Button {
             withAnimation(.easeOut(duration: 0.14)) {
@@ -191,10 +224,11 @@ struct FolderGridTile: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: usage.isPinned ? "folder.fill.badge.star" : "folder.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(selected ? Color.blue : model.folderColor.color)
-                    .frame(width: 28, alignment: .leading)
+                FolderTileIcon(
+                    usage: usage,
+                    color: tileColor
+                )
+                .frame(width: 28, height: 28, alignment: .leading)
 
                 Text(item.node.name)
                     .font(model.font(1, weight: .semibold))
@@ -215,6 +249,35 @@ struct FolderGridTile: View {
             }
             Button(model.text(.openInFinder)) {
                 model.select(item.node)
+            }
+            Menu(model.text(.folderColor)) {
+                Button(model.text(.defaultColor)) {
+                    model.setFolderColor(item, color: nil)
+                }
+                Divider()
+                ForEach(FolderColorChoice.allCases) { choice in
+                    Button {
+                        model.setFolderColor(item, color: choice)
+                    } label: {
+                        Label(
+                            choice.title(language: model.language),
+                            systemImage: usage.folderColor == choice ? "checkmark.circle.fill" : "circle"
+                        )
+                    }
+                }
+            }
+            Menu(model.text(.folderIcon)) {
+                Button {
+                    model.chooseFolderIcon(item)
+                } label: {
+                    Label(model.text(.chooseIcon), systemImage: "photo.on.rectangle.angled")
+                }
+                Button {
+                    model.resetFolderIcon(item)
+                } label: {
+                    Label(model.text(.resetIcon), systemImage: "arrow.counterclockwise")
+                }
+                .disabled(usage.iconPath == nil)
             }
             Button(model.text(.hide)) {
                 model.hide(item)
@@ -240,6 +303,45 @@ struct FolderGridTile: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(Color.white.opacity(0.44), lineWidth: 1)
                 )
+        }
+    }
+}
+
+private struct FolderTileIcon: View {
+    let usage: FolderUsage
+    let color: Color
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            icon
+
+            if usage.isPinned {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.yellow)
+                    .background(
+                        Circle()
+                            .fill(Color.white.opacity(0.92))
+                            .frame(width: 13, height: 13)
+                    )
+                    .offset(x: 1, y: 1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if let iconPath = usage.iconPath,
+           let image = NSImage(contentsOfFile: iconPath) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 24, height: 24)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        } else {
+            Image(systemName: "folder.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(color)
         }
     }
 }
@@ -277,16 +379,42 @@ struct EmptyGridState: View {
 }
 
 private extension View {
-    func controlButton(_ help: String, font: Font) -> some View {
+    func toolbarIconButton(_ help: String, color: Color) -> some View {
         self
-            .font(font)
-            .foregroundStyle(.primary.opacity(0.72))
-            .frame(width: 34, height: 34)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 22)
             .background(
                 Circle()
-                    .fill(Color.white.opacity(0.34))
-                    .overlay(Circle().stroke(Color.white.opacity(0.42), lineWidth: 1))
+                    .fill(color.opacity(0.92))
+                    .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1))
             )
+            .contentShape(Circle())
+            .shadow(color: color.opacity(0.20), radius: 4, y: 2)
             .help(help)
+    }
+
+    func sortModeButton(isSelected: Bool, font: Font) -> some View {
+        self
+            .font(font)
+            .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.72))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(
+                Capsule()
+                    .fill(isSelected ? Color.accentColor : Color.white.opacity(0.34))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.42), lineWidth: 1))
+            )
+            .contentShape(Capsule())
+    }
+}
+
+private extension FolderSortMode {
+    var iconName: String {
+        switch self {
+        case .smart: "star.fill"
+        case .recent: "clock.arrow.circlepath"
+        case .name: "textformat.abc"
+        }
     }
 }

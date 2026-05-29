@@ -2,13 +2,14 @@ import AppKit
 import Foundation
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct FolderRoot: Identifiable, Codable, Hashable {
     var id: UUID
     var url: URL
     var maxDepth: Int
 
-    init(id: UUID = UUID(), url: URL, maxDepth: Int = 4) {
+    init(id: UUID = UUID(), url: URL, maxDepth: Int = 1) {
         self.id = id
         self.url = url
         self.maxDepth = max(0, min(maxDepth, 8))
@@ -47,8 +48,10 @@ struct FolderUsage: Codable, Hashable {
     var openCount: Int
     var lastOpened: Date?
     var isPinned: Bool
+    var folderColor: FolderColorChoice?
+    var iconPath: String?
 
-    static let empty = FolderUsage(openCount: 0, lastOpened: nil, isPinned: false)
+    static let empty = FolderUsage(openCount: 0, lastOpened: nil, isPinned: false, folderColor: nil, iconPath: nil)
 }
 
 enum FolderSortMode: String, CaseIterable, Identifiable {
@@ -205,6 +208,14 @@ enum AppTextKey {
     case font
     case fontSize
     case folderColor
+    case folderIcon
+    case defaultColor
+    case chooseIcon
+    case resetIcon
+    case bubbleImage
+    case bubbleSize
+    case chooseImage
+    case resetImage
     case hiddenFolders
     case noHiddenFolders
     case addFolder
@@ -249,6 +260,12 @@ final class FolderNavigatorModel {
     var folderColor: FolderColorChoice = .blue {
         didSet { savePreferences() }
     }
+    var bubbleImagePath: String = "" {
+        didSet { savePreferences() }
+    }
+    var bubbleSize: Double = 32 {
+        didSet { savePreferences() }
+    }
     var fontSize: Double = 13 {
         didSet {
             savePreferences()
@@ -266,6 +283,8 @@ final class FolderNavigatorModel {
     private let fontFamilyDefaultsKey = "app-font-family-v1"
     private let fontNameDefaultsKey = "app-font-name-v1"
     private let folderColorDefaultsKey = "folder-color-v1"
+    private let bubbleImageDefaultsKey = "bubble-image-path-v1"
+    private let bubbleSizeDefaultsKey = "bubble-size-v1"
     private let fontSizeDefaultsKey = "app-font-size-v1"
     private let fileManager = FileManager.default
 
@@ -339,6 +358,42 @@ final class FolderNavigatorModel {
         saveUsage()
     }
 
+    func setFolderColor(_ item: FolderTreeItem, color: FolderColorChoice?) {
+        let path = item.node.url.path
+        var usage = usageByPath[path, default: .empty]
+        usage.folderColor = color
+        usageByPath[path] = usage
+        saveUsage()
+    }
+
+    func effectiveFolderColor(for item: FolderTreeItem) -> FolderColorChoice {
+        usage(for: item).folderColor ?? folderColor
+    }
+
+    func chooseFolderIcon(_ item: FolderTreeItem) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = folderIconContentTypes
+        panel.prompt = text(.chooseIcon)
+        if panel.runModal() == .OK, let url = panel.url {
+            let path = item.node.url.path
+            var usage = usageByPath[path, default: .empty]
+            usage.iconPath = url.path
+            usageByPath[path] = usage
+            saveUsage()
+        }
+    }
+
+    func resetFolderIcon(_ item: FolderTreeItem) {
+        let path = item.node.url.path
+        var usage = usageByPath[path, default: .empty]
+        usage.iconPath = nil
+        usageByPath[path] = usage
+        saveUsage()
+    }
+
     func hide(_ item: FolderTreeItem) {
         hiddenPaths.insert(item.node.url.path)
         saveHiddenPaths()
@@ -356,8 +411,24 @@ final class FolderNavigatorModel {
         panel.allowsMultipleSelection = false
         panel.prompt = text(.addFolder)
         if panel.runModal() == .OK, let url = panel.url {
-            addRoot(url, maxDepth: 4)
+            addRoot(url, maxDepth: 1)
         }
+    }
+
+    func chooseBubbleImage() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = bubbleMediaContentTypes
+        panel.prompt = text(.chooseImage)
+        if panel.runModal() == .OK, let url = panel.url {
+            bubbleImagePath = url.path
+        }
+    }
+
+    func resetBubbleImage() {
+        bubbleImagePath = ""
     }
 
     var displayedItems: [FolderTreeItem] {
@@ -463,8 +534,8 @@ final class FolderNavigatorModel {
         case (.english, .scanned): "Scanned"
         case (.chinese, .folderSettings): "文件夹"
         case (.english, .folderSettings): "Folders"
-        case (.chinese, .preferences): "偏好"
-        case (.english, .preferences): "Preferences"
+        case (.chinese, .preferences): "通用"
+        case (.english, .preferences): "General"
         case (.chinese, .language): "语言"
         case (.english, .language): "Language"
         case (.chinese, .appearance): "外观"
@@ -475,6 +546,22 @@ final class FolderNavigatorModel {
         case (.english, .fontSize): "Size"
         case (.chinese, .folderColor): "文件夹颜色"
         case (.english, .folderColor): "Folder Color"
+        case (.chinese, .folderIcon): "文件夹图标"
+        case (.english, .folderIcon): "Folder Icon"
+        case (.chinese, .defaultColor): "默认颜色"
+        case (.english, .defaultColor): "Default Color"
+        case (.chinese, .chooseIcon): "选择图标"
+        case (.english, .chooseIcon): "Choose Icon"
+        case (.chinese, .resetIcon): "恢复图标"
+        case (.english, .resetIcon): "Reset Icon"
+        case (.chinese, .bubbleImage): "悬浮球媒体"
+        case (.english, .bubbleImage): "Bubble Media"
+        case (.chinese, .bubbleSize): "悬浮球大小"
+        case (.english, .bubbleSize): "Bubble Size"
+        case (.chinese, .chooseImage): "选择媒体"
+        case (.english, .chooseImage): "Choose Media"
+        case (.chinese, .resetImage): "恢复默认"
+        case (.english, .resetImage): "Reset"
         case (.chinese, .hiddenFolders): "隐藏的文件夹"
         case (.english, .hiddenFolders): "Hidden"
         case (.chinese, .noHiddenFolders): "没有隐藏的文件夹"
@@ -552,7 +639,7 @@ final class FolderNavigatorModel {
               let saved = try? JSONDecoder().decode([FolderRoot].self, from: data)
         else {
             roots = [
-                FolderRoot(url: fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Desktop"), maxDepth: 4)
+                FolderRoot(url: fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Desktop"), maxDepth: 1)
             ]
             return
         }
@@ -623,6 +710,12 @@ final class FolderNavigatorModel {
            let savedFolderColor = FolderColorChoice(rawValue: rawFolderColor) {
             folderColor = savedFolderColor
         }
+        bubbleImagePath = UserDefaults.standard.string(forKey: bubbleImageDefaultsKey) ?? ""
+
+        let savedBubbleSize = UserDefaults.standard.double(forKey: bubbleSizeDefaultsKey)
+        if savedBubbleSize > 0 {
+            bubbleSize = nearestBubbleSize(to: savedBubbleSize)
+        }
 
         let savedFontSize = UserDefaults.standard.double(forKey: fontSizeDefaultsKey)
         if savedFontSize > 0 {
@@ -636,7 +729,31 @@ final class FolderNavigatorModel {
         UserDefaults.standard.set(fontFamily.rawValue, forKey: fontFamilyDefaultsKey)
         UserDefaults.standard.set(fontName, forKey: fontNameDefaultsKey)
         UserDefaults.standard.set(folderColor.rawValue, forKey: folderColorDefaultsKey)
+        UserDefaults.standard.set(bubbleImagePath, forKey: bubbleImageDefaultsKey)
+        UserDefaults.standard.set(bubbleSize, forKey: bubbleSizeDefaultsKey)
         UserDefaults.standard.set(fontSize, forKey: fontSizeDefaultsKey)
+    }
+
+    private var bubbleMediaContentTypes: [UTType] {
+        var types: [UTType] = [.image, .movie]
+        if let iconType = UTType(filenameExtension: "icns") {
+            types.append(iconType)
+        }
+        return types
+    }
+
+    private var folderIconContentTypes: [UTType] {
+        var types: [UTType] = [.image]
+        if let iconType = UTType(filenameExtension: "icns") {
+            types.append(iconType)
+        }
+        return types
+    }
+
+    private func nearestBubbleSize(to value: Double) -> Double {
+        [16.0, 24.0, 32.0, 48.0, 96.0].min {
+            abs($0 - value) < abs($1 - value)
+        } ?? 32
     }
 
     private func recordOpen(_ url: URL) {
@@ -792,6 +909,8 @@ final class FolderNavigatorModel {
         .sorted {
             displayName(for: $0).localizedStandardCompare(displayName(for: $1)) == .orderedAscending
         }
+        .prefix(50)
+        .map { $0 }
     }
 
     private func displayName(for url: URL) -> String {

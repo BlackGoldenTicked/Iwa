@@ -3,16 +3,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "AllList",
+    name: "Iwa",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "AllList", targets: ["AllList"])
+        .executable(name: "Iwa", targets: ["Iwa"])
     ],
     targets: [
         .executableTarget(
-            name: "AllList"
+            name: "Iwa",
+            path: "Sources/AllList"
         )
     ]
 )

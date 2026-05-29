@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let content = RootView(model: model)
         let panel = FloatingPanel(
-            contentRect: FloatingPanel.startupBubbleFrame()
+            contentRect: FloatingPanel.startupBubbleFrame(size: CGFloat(model.bubbleSize))
         )
         panel.contentView = NSHostingView(rootView: content.environment(\.floatingPanel, panel))
         panel.constrainToVisibleScreen()
@@ -30,13 +30,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 final class FloatingPanel: NSPanel {
-    static func startupBubbleFrame() -> NSRect {
+    static func startupBubbleFrame(size: CGFloat) -> NSRect {
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         return NSRect(
             x: screenFrame.minX + 64,
             y: screenFrame.maxY - 112,
-            width: 28,
-            height: 28
+            width: size,
+            height: size
         )
     }
 
